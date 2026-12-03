@@ -8,7 +8,7 @@ A friendly, private converter for JSON, CSV, and TSV. Paste or drop your data, w
 
 - Paste, drop, or upload JSON / CSV / TSV files
 - Auto-detect the input format, with a manual override
-- Live table preview with status/plan pills and row/column counts
+- Live table preview with pagination, page sizes, and row/column counts
 - Copy or download the converted output in one click
 - Formatted, syntax-highlighted view of the result
 - Three sample datasets to try without your own data

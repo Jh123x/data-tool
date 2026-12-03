@@ -354,6 +354,19 @@ const JsonCodeLine = ({
   );
 };
 
+const pagerButtonStyle: React.CSSProperties = {
+  display: "grid",
+  placeItems: "center",
+  width: 18,
+  height: 18,
+  border: "1px solid #e8d8c7",
+  borderRadius: 3,
+  background: "#fff",
+  color: "#7a6a5a",
+  fontSize: 10,
+  lineHeight: 1,
+};
+
 const ResultTable = ({ flow, frame }: { flow: FlowConfig; frame: number }) => {
   if (!flow.columns || !flow.rows) return null;
   const grid = flow.columns.map((column) => column.width).join(" ");
@@ -488,11 +501,52 @@ const ResultTable = ({ flow, frame }: { flow: FlowConfig; frame: number }) => {
         }}
       >
         <span>
-          Showing <b style={{ color: "#6b5c4d" }}>{flow.rows.length}</b> of{" "}
+          Showing{" "}
+          <b style={{ color: "#6b5c4d" }}>1–{flow.rows.length}</b> of{" "}
           <b style={{ color: "#6b5c4d" }}>{flow.totalRows}</b> rows ·{" "}
           {flow.totalColumns} columns
         </span>
         <span>{flow.outputFormat.toUpperCase()} · UTF-8</span>
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          padding: "6px 10px",
+          borderTop: "1px solid #f5ebdf",
+          background: "#fffdfa",
+          color: "#8a7a69",
+          fontSize: 9,
+        }}
+      >
+        <span>
+          Rows per page{" "}
+          <span
+            style={{
+              display: "inline-block",
+              padding: "1px 5px",
+              border: "1px solid #e8d8c7",
+              borderRadius: 4,
+              background: "#fff",
+              color: "#6b5c4d",
+              fontFamily: MONO,
+            }}
+          >
+            5
+          </span>
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <span style={{ ...pagerButtonStyle, opacity: 0.38 }}>«</span>
+          <span style={{ ...pagerButtonStyle, opacity: 0.38 }}>‹</span>
+          <span style={{ padding: "0 3px" }}>
+            Page <b style={{ color: "#251f19" }}>1</b> of{" "}
+            {Math.ceil(flow.totalRows / 5)}
+          </span>
+          <span style={pagerButtonStyle}>›</span>
+          <span style={pagerButtonStyle}>»</span>
+        </span>
       </div>
     </div>
   );

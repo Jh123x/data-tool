@@ -1,7 +1,8 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Data, SupportedLanguage } from "./types";
 
-const PREVIEW_ROWS = 5;
+const DEFAULT_PAGE_SIZE = 5;
+const PAGE_SIZE_OPTIONS = [5, 10, 25] as const;
 const PREVIEW_COLUMNS = 6;
 
 interface DataPreviewProps {
@@ -84,6 +85,9 @@ const renderValue = (value: unknown, column: string): ReactNode => {
 };
 
 export const DataPreview = ({ data, format }: DataPreviewProps) => {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+
   const columns = useMemo(() => {
     const seen = new Set<string>();
     for (const row of data.slice(0, 50)) {
@@ -94,7 +98,30 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
 
   const visibleColumns = columns.slice(0, PREVIEW_COLUMNS);
   const hiddenColumns = columns.length - visibleColumns.length;
-  const visibleRows = data.slice(0, PREVIEW_ROWS);
+  const totalPages = Math.max(1, Math.ceil(data.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * pageSize;
+  const visibleRows = data.slice(startIndex, startIndex + pageSize);
+  const firstRow = data.length === 0 ? 0 : startIndex + 1;
+  const lastRow = Math.min(startIndex + pageSize, data.length);
+  const showPager = data.length > DEFAULT_PAGE_SIZE;
+
+  useEffect(() => {
+    setPage(1);
+  }, [data]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const handlePageSizeChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    setPageSize(Number(event.target.value));
+    setPage(1);
+  };
+
+  const goToPage = (nextPage: number) => {
+    setPage(Math.min(Math.max(nextPage, 1), totalPages));
+  };
 
   if (visibleColumns.length === 0) {
     return (
@@ -107,7 +134,7 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
   return (
     <div className="preview">
       <div className="preview__scroll">
-        <table className="preview-table">
+        <table className="preview-table" id="preview-table">
           <caption className="visually-hidden">
             Preview of the converted data
           </caption>
@@ -169,21 +196,84 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
 
       <div className="preview__foot">
         <span>
-          Showing <b>{visibleRows.length}</b> of{" "}
-          <b>{data.length.toLocaleString()}</b> rows ·{" "}
+          Showing <b>{firstRow.toLocaleString()}–{lastRow.toLocaleString()}</b>{" "}
+          of <b>{data.length.toLocaleString()}</b> rows ·{" "}
           {columns.length.toLocaleString()}{" "}
           {columns.length === 1 ? "column" : "columns"}
           {hiddenColumns > 0 ? ` · +${hiddenColumns} more` : ""}
         </span>
-        <span>
-          {format.toUpperCase()} · UTF-8
-        </span>
+        <span>{format.toUpperCase()} · UTF-8</span>
         {columns.length > 4 && (
           <span className="preview__hint" aria-hidden="true">
             Swipe to see all columns →
           </span>
         )}
       </div>
+
+      {showPager && (
+        <nav className="preview__pager" aria-label="Table pagination">
+          <label className="pager__size">
+            Rows per page
+            <select
+              value={pageSize}
+              onChange={handlePageSizeChange}
+              aria-label="Rows per page"
+            >
+              {PAGE_SIZE_OPTIONS.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="pager__controls">
+            <button
+              type="button"
+              className="pager__btn"
+              onClick={() => goToPage(1)}
+              disabled={currentPage === 1}
+              aria-label="First page"
+              aria-controls="preview-table"
+            >
+              «
+            </button>
+            <button
+              type="button"
+              className="pager__btn"
+              onClick={() => goToPage(currentPage - 1)}
+              disabled={currentPage === 1}
+              aria-label="Previous page"
+              aria-controls="preview-table"
+            >
+              ‹
+            </button>
+            <span className="pager__status" aria-live="polite">
+              Page <b>{currentPage}</b> of {totalPages}
+            </span>
+            <button
+              type="button"
+              className="pager__btn"
+              onClick={() => goToPage(currentPage + 1)}
+              disabled={currentPage === totalPages}
+              aria-label="Next page"
+              aria-controls="preview-table"
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              className="pager__btn"
+              onClick={() => goToPage(totalPages)}
+              disabled={currentPage === totalPages}
+              aria-label="Last page"
+              aria-controls="preview-table"
+            >
+              »
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 };

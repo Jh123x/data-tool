@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { DataPreview } from "./DataPreview";
 import { SupportedLanguage } from "./types";
@@ -37,6 +38,56 @@ describe("DataPreview", () => {
     expect(screen.getByText(/\+1 more/)).toBeTruthy();
     expect(screen.getByText(/Showing/)).toBeTruthy();
     expect(screen.getByText("CSV · UTF-8")).toBeTruthy();
+  });
+
+  test("paginates rows with first, previous, next, and last controls", async () => {
+    const user = userEvent.setup();
+    const longRows = Array.from({ length: 12 }, (_, index) => ({
+      id: `CUS-${index}`,
+      name: `Person ${index}`,
+    }));
+    render(<DataPreview data={longRows} format={SupportedLanguage.csv} />);
+
+    expect(screen.getByText("Person 0")).toBeTruthy();
+    expect(screen.queryByText("Person 5")).toBeNull();
+    expect(screen.getByText(/Page/).textContent).toContain("1");
+    expect(screen.getByText(/Showing/).textContent).toContain("1–5");
+    expect(screen.getByText(/Showing/).textContent).toContain("12");
+
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Person 5")).toBeTruthy();
+    expect(screen.queryByText("Person 0")).toBeNull();
+    expect(screen.getByText(/Page/).textContent).toContain("2");
+
+    await user.click(screen.getByRole("button", { name: "Last page" }));
+    expect(screen.getByText("Person 11")).toBeTruthy();
+    expect(screen.getByText(/Page/).textContent).toContain("3");
+
+    await user.click(screen.getByRole("button", { name: "First page" }));
+    expect(screen.getByText("Person 0")).toBeTruthy();
+    expect(screen.getByText(/Page/).textContent).toContain("1");
+
+    await user.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(screen.getByText("Person 0")).toBeTruthy();
+  });
+
+  test("changes the page size and resets to the first page", async () => {
+    const user = userEvent.setup();
+    const longRows = Array.from({ length: 12 }, (_, index) => ({
+      id: `CUS-${index}`,
+      name: `Person ${index}`,
+    }));
+    render(<DataPreview data={longRows} format={SupportedLanguage.json} />);
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Rows per page" }),
+      "10",
+    );
+
+    expect(screen.getByText("Person 9")).toBeTruthy();
+    expect(screen.queryByText("Person 10")).toBeNull();
+    expect(screen.getByText(/Showing/).textContent).toContain("1–10");
+    expect(screen.getByText(/Page/).textContent).toContain("1");
   });
 
   test("limits the preview to five rows", () => {
