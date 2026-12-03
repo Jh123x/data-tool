@@ -1,3 +1,4 @@
+import { CsvType } from "./csv";
 import { JsonType } from "./json";
 
 export interface UserSettings {
@@ -10,9 +11,9 @@ export const SerializeSettings = (settings: UserSettings): string => JSON.string
 
 export const ParseSettings = (rawSettings: string): UserSettings => {
   const userSettings: UserSettings = {
-    isAutoDetect: false,
+    isAutoDetect: true,
     fromLang: JsonType.language,
-    toLang: JsonType.language,
+    toLang: CsvType.language,
   };
 
   if (rawSettings.length === 0) return userSettings;

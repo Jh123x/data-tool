@@ -1,0 +1,58 @@
+# Data Tool
+
+> Data Tool is a free, private, in-browser converter for JSON, CSV, and TSV.
+
+Canonical: https://data.jh123x.com/
+Source: https://github.com/Jh123x/data-tool
+License: MIT
+Last updated: 2026-12-03
+
+Data Tool converts JSON arrays, CSV, and TSV without uploading data to a server. Paste or drop a file, let Auto-detect identify the input format, choose the output format, then copy or download the result. Parsing and conversion run locally in the browser with Web Workers.
+
+## Key facts
+
+- Free and open source; no account, trial, or usage limit.
+- 100% client-side: data never leaves the browser tab.
+- Formats: JSON arrays, CSV with a header row, and TSV with a header row.
+- Every supported format can be converted to the other two.
+- Auto-detect handles JSON, CSV, and TSV input.
+- The preview shows the first five rows; Copy and Download include the full data.
+- JSON input must be an array of objects. CSV and TSV input must include a header row.
+- The formatted view provides syntax-highlighted output.
+
+## How to convert data
+
+1. Paste or drop JSON, CSV, or TSV data into the editor. Auto-detect identifies the input format.
+2. Choose JSON, CSV, or TSV under Choose your output. The preview updates as you type.
+3. Click Copy or Download, or open the formatted view to inspect the converted data before copying.
+
+## Common questions
+
+Q: What is Data Tool?
+A: Data Tool is a free, in-browser converter for JSON, CSV, and TSV. It detects the input format, previews rows, and lets you copy or download converted data without uploading anything.
+
+Q: How do I convert JSON to CSV?
+A: Paste a JSON array, keep Auto-detect on, choose CSV as the output, then copy or download the result.
+
+Q: How do I convert CSV to JSON?
+A: Paste or upload a CSV file, choose JSON as the output, and copy or download the result. The first row becomes the field names.
+
+Q: Is my data uploaded to a server?
+A: No. Parsing and conversion run in the browser with Web Workers. There is no server-side storage.
+
+Q: Is Data Tool free?
+A: Yes. It is free and open source, with no sign-up or usage limit.
+
+## Video guides
+
+- JSON to CSV (15 sec): https://data.jh123x.com/videos/json-to-csv.mp4
+- CSV to JSON (15 sec): https://data.jh123x.com/videos/csv-to-json.mp4
+- TSV to CSV (15 sec): https://data.jh123x.com/videos/tsv-to-csv.mp4
+- All guides: https://data.jh123x.com/#docs
+
+## Links
+
+- Converter: https://data.jh123x.com/#converter
+- How it works: https://data.jh123x.com/#how-it-works
+- FAQ: https://data.jh123x.com/#faq
+- Source code: https://github.com/Jh123x/data-tool

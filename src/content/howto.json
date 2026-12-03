@@ -1,0 +1,19 @@
+{
+  "title": "How to convert JSON, CSV, or TSV",
+  "description": "Convert JSON to CSV, CSV to JSON, or TSV in three steps with Data Tool, a private in-browser converter.",
+  "totalTime": "PT1M",
+  "steps": [
+    {
+      "name": "Paste or drop your data",
+      "text": "Add JSON, CSV, or TSV by pasting into the editor or dropping a file. Auto-detect identifies the input format."
+    },
+    {
+      "name": "Choose the output format",
+      "text": "Pick JSON, CSV, or TSV under Choose your output. The preview table updates as you type."
+    },
+    {
+      "name": "Copy or download the result",
+      "text": "Click Copy or Download, or open the formatted view to inspect the converted data before copying."
+    }
+  ]
+}

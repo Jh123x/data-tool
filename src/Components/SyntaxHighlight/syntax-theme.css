@@ -1,0 +1,46 @@
+/*
+ * Warm syntax palette for @speed-highlight/core.
+ * The library only emits token classes, so this stays out of the CDN theme.
+ */
+.code-highlight .shj-syn-cmnt {
+  color: #a39383;
+  font-style: italic;
+}
+
+.code-highlight .shj-syn-err,
+.code-highlight .shj-syn-kwd {
+  color: #b05236;
+}
+
+.code-highlight .shj-syn-num,
+.code-highlight .shj-syn-class {
+  color: #a9712c;
+}
+
+.code-highlight .shj-syn-insert,
+.code-highlight .shj-syn-str {
+  color: #2c7868;
+}
+
+.code-highlight .shj-syn-bool {
+  color: #b05236;
+}
+
+.code-highlight .shj-syn-type,
+.code-highlight .shj-syn-oper {
+  color: #9a8877;
+}
+
+.code-highlight .shj-syn-section,
+.code-highlight .shj-syn-func {
+  color: #146b60;
+}
+
+.code-highlight .shj-syn-deleted,
+.code-highlight .shj-syn-var {
+  color: #a45132;
+}
+
+.code-highlight .shj-syn-kwd {
+  font-weight: 600;
+}

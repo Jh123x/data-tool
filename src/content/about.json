@@ -1,0 +1,12 @@
+{
+  "title": "A private, in-browser data converter",
+  "paragraphs": [
+    "Data Tool is a free online converter for JSON, CSV, and TSV. It is built for quick, everyday data work: turning an API response into a spreadsheet, cleaning up a CSV export, or moving tabular data between tools.",
+    "Everything runs locally in your browser. Nothing is uploaded, there is no account, and the source is open for inspection."
+  ],
+  "facts": [
+    { "label": "100% local", "detail": "Data never leaves your tab" },
+    { "label": "3 formats", "detail": "JSON, CSV, and TSV" },
+    { "label": "No account", "detail": "Free and open source" }
+  ]
+}
