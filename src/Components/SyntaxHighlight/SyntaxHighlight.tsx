@@ -25,7 +25,7 @@ const SyntaxHighlight = ({ results, language }: SyntaxHighlightProps) => {
         return;
       }
 
-      await highlightElement(textRef.current, convertToShjLang(language), 'multiline')
+      await highlightElement(textRef.current, convertToShjLang(language), { block: true })
       setIsPending(false);
     });
   }, [language, results])
