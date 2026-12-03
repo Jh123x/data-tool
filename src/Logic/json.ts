@@ -14,8 +14,8 @@ export const JsonType: Settings = {
   },
   getSample: (): string => JSON_EXAMPLE,
   fromType: (code: string): Result => {
-    if (code.length === 0) return [[], ""];
-    if (code[0] !== "[") {
+    if (code.trim().length === 0) return [[], ""];
+    if (!code.trimStart().startsWith("[")) {
       return [[], "Only JSON arrays are supported"];
     }
 

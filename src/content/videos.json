@@ -1,0 +1,65 @@
+[
+  {
+    "id": "json-to-csv",
+    "index": "01",
+    "shortTitle": "JSON → CSV",
+    "title": "Convert JSON to CSV",
+    "description": "Paste a JSON array, check the live preview, and copy a spreadsheet-ready CSV in one pass.",
+    "src": "/videos/json-to-csv.mp4",
+    "poster": "/videos/json-to-csv-poster.jpg",
+    "posterAlt": "JSON to CSV walkthrough showing a JSON array and a preview table",
+    "duration": "PT15S",
+    "durationLabel": "15 sec",
+    "uploadDate": "2026-12-03",
+    "width": 1600,
+    "height": 900,
+    "transcript": [
+      "Paste a JSON array into the editor. Auto-detect identifies it as JSON.",
+      "Choose CSV as the output format.",
+      "Review the preview table and its row and column counts.",
+      "Click Copy CSV to put the converted table on your clipboard."
+    ]
+  },
+  {
+    "id": "csv-to-json",
+    "index": "02",
+    "shortTitle": "CSV → JSON",
+    "title": "Convert CSV to JSON",
+    "description": "Load a CSV export, switch the output to JSON, inspect the formatted result, and copy it.",
+    "src": "/videos/csv-to-json.mp4",
+    "poster": "/videos/csv-to-json-poster.jpg",
+    "posterAlt": "CSV to JSON walkthrough showing an invoices CSV and formatted JSON",
+    "duration": "PT15S",
+    "durationLabel": "15 sec",
+    "uploadDate": "2026-12-03",
+    "width": 1600,
+    "height": 900,
+    "transcript": [
+      "Paste or upload a CSV file. Auto-detect identifies it as CSV.",
+      "Choose JSON as the output format.",
+      "Inspect the formatted JSON preview.",
+      "Click Copy JSON to use the result in an API request or config file."
+    ]
+  },
+  {
+    "id": "tsv-to-csv",
+    "index": "03",
+    "shortTitle": "TSV → CSV",
+    "title": "Convert TSV to CSV",
+    "description": "Load tab-separated data, preview every row, and download a portable CSV file.",
+    "src": "/videos/tsv-to-csv.mp4",
+    "poster": "/videos/tsv-to-csv-poster.jpg",
+    "posterAlt": "TSV to CSV walkthrough showing a team TSV and a CSV preview table",
+    "duration": "PT15S",
+    "durationLabel": "15 sec",
+    "uploadDate": "2026-12-03",
+    "width": 1600,
+    "height": 900,
+    "transcript": [
+      "Paste tab-separated data from an export.",
+      "Choose CSV as the output format.",
+      "Review the preview table before exporting.",
+      "Click Download CSV to save data-tool-output.csv."
+    ]
+  }
+]

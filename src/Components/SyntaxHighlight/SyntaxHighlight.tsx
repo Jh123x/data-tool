@@ -1,38 +1,57 @@
 import { highlightElement } from "@speed-highlight/core";
-import { Col } from "antd"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react";
 import { convertToShjLang } from "../../Logic/converter";
-import type { SupportedLanguage } from "../types"
-
+import type { SupportedLanguage } from "../types";
+import "./syntax-theme.css";
 
 interface SyntaxHighlightProps {
-  results: string
-  language: SupportedLanguage
+  results: string;
+  language: SupportedLanguage;
 }
 
 const SyntaxHighlight = ({ results, language }: SyntaxHighlightProps) => {
-  const textRef = useRef(null);
-  const [isPending, setIsPending] = useState<boolean>(false);
-  const [promise, setPromise] = useState<Promise<void>>(Promise.resolve());
+  const [html, setHtml] = useState<string | null>(null);
 
   useEffect(() => {
-    setPromise(async () => {
-      if (!textRef.current) return;
+    if (!results || typeof document === "undefined") {
+      setHtml(null);
+      return;
+    }
 
-      setIsPending(true);
-      if (!results) {
-        setIsPending(false);
-        return;
+    let cancelled = false;
+    setHtml(null);
+
+    const run = async () => {
+      const container = document.createElement("div");
+      container.textContent = results;
+      try {
+        await highlightElement(container, convertToShjLang(language), {
+          block: true,
+        });
+        if (!cancelled) setHtml(container.innerHTML);
+      } catch {
+        if (!cancelled) setHtml(null);
       }
+    };
 
-      await highlightElement(textRef.current, convertToShjLang(language), { block: true })
-      setIsPending(false);
-    });
-  }, [language, results])
+    void run();
 
-  if (isPending) throw promise
+    return () => {
+      cancelled = true;
+    };
+  }, [language, results]);
 
-  return <Col ref={textRef} style={{ zIndex: 0 }}>{results}</Col>
-}
+  if (html !== null) {
+    return (
+      <div
+        className="code-highlight"
+        // The highlighter escapes the source before inserting markup.
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    );
+  }
+
+  return <div className="code-highlight">{results}</div>;
+};
 
 export default SyntaxHighlight;

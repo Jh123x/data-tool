@@ -1,0 +1,66 @@
+[
+  {
+    "slug": "what-is-data-tool",
+    "question": "What is Data Tool?",
+    "answer": "Data Tool is a free, in-browser converter for JSON, CSV, and TSV. It detects the input format, previews the rows, and lets you copy or download the converted data without uploading anything.",
+    "link": {
+      "label": "Open the converter",
+      "href": "#converter"
+    }
+  },
+  {
+    "slug": "json-to-csv",
+    "question": "How do I convert JSON to CSV?",
+    "answer": "Paste a JSON array into the input and keep Auto-detect on. Choose CSV as the output, then click Copy CSV or Download. The preview updates as you type.",
+    "link": {
+      "label": "Open the converter",
+      "href": "#converter"
+    }
+  },
+  {
+    "slug": "csv-to-json",
+    "question": "How do I convert CSV to JSON?",
+    "answer": "Paste or upload a CSV file, choose JSON as the output, and copy or download the result. The first row becomes the field names, and missing values are filled with empty strings.",
+    "link": {
+      "label": "Try a CSV sample",
+      "href": "#samples"
+    }
+  },
+  {
+    "slug": "private",
+    "question": "Is my data uploaded to a server?",
+    "answer": "No. Parsing and conversion run in your browser using Web Workers. Your data never leaves the tab; there is no account and no server-side storage."
+  },
+  {
+    "slug": "free",
+    "question": "Is Data Tool free?",
+    "answer": "Yes. Data Tool is free and open source, with no sign-up, trial, or usage limit. The source code is available on GitHub.",
+    "link": {
+      "label": "View the source",
+      "href": "https://github.com/Jh123x/data-tool"
+    }
+  },
+  {
+    "slug": "formats",
+    "question": "What formats does Data Tool support?",
+    "answer": "Data Tool converts between JSON arrays, CSV, and TSV. JSON input should be an array of flat objects; CSV and TSV input should include a header row.",
+    "link": {
+      "label": "See the formats",
+      "href": "#formats"
+    }
+  },
+  {
+    "slug": "tsv",
+    "question": "Can I convert TSV files?",
+    "answer": "Yes. Paste tab-separated data or upload a .tsv file; Auto-detect recognizes the tabs. You can convert TSV to JSON or CSV.",
+    "link": {
+      "label": "Try the Team sample",
+      "href": "#samples"
+    }
+  },
+  {
+    "slug": "large-files",
+    "question": "Does Data Tool work with large files?",
+    "answer": "The preview shows the first five rows, while Copy and Download use the full converted data. Very large files may take longer because everything runs locally in your browser."
+  }
+]

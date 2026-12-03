@@ -1,0 +1,17 @@
+[
+  {
+    "format": "JSON",
+    "use": "API responses and nested records",
+    "convertsTo": "CSV, TSV"
+  },
+  {
+    "format": "CSV",
+    "use": "Spreadsheets and data exports",
+    "convertsTo": "JSON, TSV"
+  },
+  {
+    "format": "TSV",
+    "use": "Tab-separated exports and logs",
+    "convertsTo": "JSON, CSV"
+  }
+]

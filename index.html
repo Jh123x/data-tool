@@ -1,20 +1,54 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
     <head>
         <meta charset="utf-8" />
-        <link rel="icon" href="/favicon.ico" />
+        <script>
+            document.documentElement.classList.add("js");
+        </script>
+        <style>
+            .js .seo-fallback {
+                display: none;
+            }
+        </style>
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/favicon.ico" sizes="any" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#000000" />
-        <meta name="description" content="A Data conversion tool" />
-        <link rel="apple-touch-icon" href="/logo192.png" />
+        <meta name="theme-color" content="#f9f4ec" />
+        <meta name="color-scheme" content="light" />
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+        <meta name="author" content="Jh123x" />
+        <meta name="application-name" content="Data Tool" />
+        <meta name="apple-mobile-web-app-title" content="Data Tool" />
+        <meta name="description" content="Convert JSON to CSV, CSV to JSON, or TSV in your browser. Paste or drop data, preview it live, and copy or download — free, private, and no sign-up." />
+        <link rel="canonical" href="https://data.jh123x.com/" />
+        <link rel="alternate" hreflang="en" href="https://data.jh123x.com/" />
+        <link rel="alternate" hreflang="x-default" href="https://data.jh123x.com/" />
+
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="Data Tool" />
+        <meta property="og:title" content="Data Tool — Free JSON, CSV &amp; TSV Converter" />
+        <meta property="og:description" content="Convert JSON to CSV, CSV to JSON, or TSV in your browser. Paste or drop data, preview it live, and copy or download — free, private, and no sign-up." />
+        <meta property="og:url" content="https://data.jh123x.com/" />
+        <meta property="og:image" content="https://data.jh123x.com/og-image.jpg" />
+        <meta property="og:image:type" content="image/jpeg" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Data Tool converter showing JSON input and a CSV preview table" />
+        <meta property="og:locale" content="en_US" />
+
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Data Tool — Free JSON, CSV &amp; TSV Converter" />
+        <meta name="twitter:description" content="Convert JSON to CSV, CSV to JSON, or TSV in your browser. Paste or drop data, preview it live, and copy or download — free, private, and no sign-up." />
+        <meta name="twitter:image" content="https://data.jh123x.com/og-image.jpg" />
+        <meta name="twitter:image:alt" content="Data Tool converter showing JSON input and a CSV preview table" />
+
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="manifest" href="/manifest.json" />
-        <title>Data Conversion Tools</title>
-        <link rel="stylesheet" href="https://unpkg.com/@speed-highlight/core/dist/themes/default.css">
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/speed-highlight/core/dist/themes/default.css">
+        <title>Data Tool — Free JSON, CSV &amp; TSV Converter</title>
+        <!-- SEO_JSON_LD -->
     </head>
     <body>
-        <noscript>You need to enable JavaScript to run this app.</noscript>
         <script type="module" src="/src/index.tsx"></script>
-        <div id="root"></div>
+        <div id="root"><!-- SEO_FALLBACK --></div>
     </body>
 </html>

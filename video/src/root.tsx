@@ -1,17 +1,30 @@
 import React from "react";
 import { Composition } from "remotion";
-import { FRAME_RATE, SECOND } from "./scenes/consts";
-import { ProductScene } from "./scenes/ProductScene";
+import { FlowVideo } from "./scenes/FlowVideo";
+import { FLOWS } from "./scenes/flowConfigs";
+import { DURATION, FPS, HEIGHT, WIDTH } from "./scenes/consts";
+
+const toCompositionId = (id: string) =>
+  id
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("");
 
 export const RemotionRoot: React.FC = () => {
   return (
-    <Composition
-      id="ProductVideo"
-      component={ProductScene}
-      durationInFrames={SECOND * 25}
-      fps={FRAME_RATE}
-      width={1500}
-      height={800}
-    />
+    <>
+      {FLOWS.map((flow) => (
+        <Composition
+          key={flow.id}
+          id={toCompositionId(flow.id)}
+          component={FlowVideo}
+          durationInFrames={DURATION}
+          fps={FPS}
+          width={WIDTH}
+          height={HEIGHT}
+          defaultProps={{ flow }}
+        />
+      ))}
+    </>
   );
 };

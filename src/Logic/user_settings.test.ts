@@ -14,6 +14,14 @@ describe("User Settings", () => {
     expect(ParseSettings(SerializeSettings(userSettings))).toEqual(userSettings)
   });
 
+  test("defaults to auto-detect for new users", () => {
+    expect(ParseSettings("")).toEqual({
+      isAutoDetect: true,
+      toLang: CsvType.language,
+      fromLang: JsonType.language,
+    });
+  });
+
   test("should drop unexpected keys", () => {
     const userSettings = {
       isAutoDetect: true,

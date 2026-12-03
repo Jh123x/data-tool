@@ -1,7 +1,24 @@
 {
-  "short_name": "Data Tools",
-  "name": "A website to convert between different data types.",
+  "id": "/",
+  "short_name": "Data Tool",
+  "name": "Data Tool — a friendly converter for JSON, CSV, and TSV",
+  "description": "Convert JSON to CSV, CSV to JSON, or TSV in your browser. Preview data live and copy or download it — free, private, and no sign-up.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "categories": ["utilities", "productivity"],
+  "theme_color": "#f9f4ec",
+  "background_color": "#f9f4ec",
   "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "favicon.ico",
       "sizes": "64x64 32x32 24x24 16x16",
@@ -10,16 +27,14 @@
     {
       "src": "logo192.png",
       "type": "image/png",
-      "sizes": "192x192"
+      "sizes": "192x192",
+      "purpose": "any"
     },
     {
       "src": "logo512.png",
       "type": "image/png",
-      "sizes": "512x512"
+      "sizes": "512x512",
+      "purpose": "any"
     }
-  ],
-  "start_url": ".",
-  "display": "standalone",
-  "theme_color": "#000000",
-  "background_color": "#ffffff"
+  ]
 }
