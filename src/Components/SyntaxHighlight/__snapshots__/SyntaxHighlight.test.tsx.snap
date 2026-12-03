@@ -3,16 +3,14 @@
 exports[`SyntaxHighlight > should match snapshot 1`] = `
 <DocumentFragment>
   <div
-    class="ant-col css-dev-only-do-not-override-oc1rc0 css-var-root shj-lang-json shj-multiline"
+    class="ant-col css-dev-only-do-not-override-nsjaak css-var-root shj-lang-json shj-block"
     data-lang="json"
     style="z-index: 0;"
   >
     <div>
       <div
         class="shj-numbers"
-      >
-        <div />
-      </div>
+      />
       <div>
         [{
         <span

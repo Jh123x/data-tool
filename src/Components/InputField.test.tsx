@@ -6,7 +6,7 @@ describe("Dropdown", () => {
   test("should match snapshot", () => {
     const { asFragment } = render(
       <div>
-        <InputField />
+        <InputField value="" setValue={() => {}} />
       </div>,
     );
     expect(asFragment()).toMatchSnapshot();

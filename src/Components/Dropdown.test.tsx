@@ -6,7 +6,6 @@ describe("Dropdown", () => {
   test("should match snapshot", () => {
     const { asFragment } = render(
       <LanguageDropdown
-        label={"test"}
         currSelection={"test"}
         setSelectedOption={() => {}}
       />,

@@ -3,11 +3,11 @@
 exports[`Dropdown > should match snapshot 1`] = `
 <DocumentFragment>
   <div
-    class="ant-layout css-dev-only-do-not-override-oc1rc0 css-var-root"
-    style="row-gap: 10px; gap: 10px;"
+    class="ant-layout css-dev-only-do-not-override-nsjaak css-var-root"
+    style="gap: 10px;"
   >
     <button
-      class="ant-btn css-dev-only-do-not-override-oc1rc0 css-var-root ant-btn-default ant-btn-color-default ant-btn-variant-outlined ant-dropdown-trigger"
+      class="ant-btn css-dev-only-do-not-override-nsjaak css-var-root ant-btn-default ant-btn-color-default ant-btn-variant-outlined ant-dropdown-trigger"
       type="button"
     >
       <span>

@@ -2,11 +2,12 @@ import { Dropdown, Button, Typography, Layout } from "antd";
 import type { ItemType, MenuItemType } from "antd/es/menu/interface";
 import { useEffect, useState } from "react";
 import { ALL_DATA } from "../Logic/resolver";
+import type { SupportedLanguage } from "./types";
 
 interface DropdownProps {
   currSelection: string;
   disabled?: boolean;
-  setSelectedOption: (selected: string) => void;
+  setSelectedOption: (selected: SupportedLanguage) => void;
 }
 
 export const LanguageDropdown = ({
