@@ -1,0 +1,421 @@
+import type { Data, SupportedLanguage } from "../../Components/types";
+import { SupportedLanguage as Lang } from "../../Components/types";
+import { decodeUtf8WithSize } from "./bytes";
+import { createDelimitedParser } from "./delimited";
+import { createRow, normalizeHeaders } from "./headers";
+import { createJsonArrayParser } from "./json-array";
+import {
+  ROW_BREAK,
+  serializeDelimitedRow,
+  serializeHeaders,
+  serializeObjectRow,
+} from "./serialize";
+import type {
+  JobPhase,
+  JobProgress,
+  OutputSink,
+  PipelineOptions,
+  PipelineResult,
+  PreviewSnapshot,
+} from "./types";
+
+const FLUSH_CHARS = 4 * 1024 * 1024;
+const PROGRESS_INTERVAL_MS = 100;
+const MAX_COLUMNS = 100_000;
+const DEFAULT_PREVIEW_ROWS = 200;
+const DEFAULT_PREVIEW_BYTES = 8 * 1024 * 1024;
+const DEFAULT_EARLY_PREVIEW_ROWS = 12;
+
+const MIME: Record<SupportedLanguage, string> = {
+  [Lang.json]: "application/json",
+  [Lang.csv]: "text/csv",
+  [Lang.tsv]: "text/tab-separated-values",
+};
+
+const delimiterFor = (language: SupportedLanguage): string =>
+  language === Lang.csv ? "," : "\t";
+
+class StreamWriter {
+  private parts: string[] = [];
+  private chars = 0;
+  private encodedBytes = 0;
+  private readonly encoder = new TextEncoder();
+
+  constructor(private readonly sink: OutputSink) {}
+
+  write(text: string): void {
+    if (text.length === 0) return;
+    this.parts.push(text);
+    this.chars += text.length;
+  }
+
+  needsFlush(): boolean {
+    return this.chars >= FLUSH_CHARS;
+  }
+
+  async flush(): Promise<void> {
+    if (this.parts.length === 0) return;
+    const text = this.parts.join("");
+    this.parts = [];
+    this.chars = 0;
+    this.encodedBytes += this.encoder.encode(text).byteLength;
+    await this.sink.write(text);
+  }
+
+  get byteLength(): number {
+    return this.encodedBytes;
+  }
+}
+
+const abortError = (): Error => {
+  const error = new Error("Processing cancelled");
+  error.name = "AbortError";
+  return error;
+};
+
+const rowFromRecord = (
+  record: readonly string[],
+  headers: readonly string[],
+): Record<string, unknown> => {
+  const row = createRow();
+  for (let index = 0; index < headers.length; index += 1) {
+    row[headers[index]] = record[index];
+  }
+  return row;
+};
+
+const parseJsonRecord = (raw: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(raw);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Only JSON arrays of objects are supported");
+  }
+  return value as Record<string, unknown>;
+};
+
+interface RunResult {
+  headers: string[];
+  rowCount: number;
+  preview: Data;
+}
+
+export const runPipeline = async (
+  options: PipelineOptions,
+): Promise<PipelineResult> => {
+  const {
+    source,
+    from,
+    to,
+    sink,
+    signal,
+    onPreview,
+    onProgress,
+    now = () => Date.now(),
+  } = options;
+
+  const previewLimit = options.previewRows ?? DEFAULT_PREVIEW_ROWS;
+  const previewByteLimit = options.previewBytes ?? DEFAULT_PREVIEW_BYTES;
+  const earlyPreviewLimit = Math.min(
+    options.earlyPreviewRows ?? DEFAULT_EARLY_PREVIEW_ROWS,
+    previewLimit,
+  );
+
+  const totalBytes = Math.max(0, source.size);
+  const writer = new StreamWriter(sink);
+  const startedAt = now();
+
+  let pass = 1;
+  let passes = 1;
+  let bytesProcessed = 0;
+  let rowsProcessed = 0;
+  let lastReportAt = Number.NEGATIVE_INFINITY;
+  let finished = false;
+
+  const report = (force = false, phase: JobPhase = "reading"): void => {
+    if (!onProgress) return;
+
+    const time = now();
+    if (!force && time - lastReportAt < PROGRESS_INTERVAL_MS) return;
+    lastReportAt = time;
+
+    const workBytesProcessed = (pass - 1) * totalBytes + bytesProcessed;
+    const totalWork = passes * totalBytes || 1;
+    const fraction = finished ? 1 : Math.min(1, workBytesProcessed / totalWork);
+    const elapsedMs = Math.max(0, time - startedAt);
+    const bytesPerSecond =
+      elapsedMs > 0 ? (workBytesProcessed / elapsedMs) * 1000 : 0;
+    const etaMs =
+      finished || bytesPerSecond <= 0
+        ? null
+        : ((totalWork - workBytesProcessed) / bytesPerSecond) * 1000;
+
+    const progress: JobProgress = {
+      phase,
+      pass,
+      passes,
+      bytesProcessed,
+      totalBytes,
+      workBytesProcessed,
+      fraction,
+      rowsProcessed,
+      outputBytes: writer.byteLength,
+      elapsedMs,
+      bytesPerSecond,
+      etaMs,
+    };
+    onProgress(progress);
+  };
+
+  const ensureNotAborted = (): void => {
+    if (signal?.aborted) throw abortError();
+  };
+
+  const emitPreview = (
+    headers: string[],
+    rows: Data,
+    rowCount: number,
+    partial: boolean,
+  ): void => {
+    if (!onPreview) return;
+    const snapshot: PreviewSnapshot = {
+      headers: [...headers],
+      rows: [...rows],
+      rowCount,
+      partial,
+    };
+    onPreview(snapshot);
+  };
+
+  const runDelimited = async (): Promise<RunResult> => {
+    const delimiterIn = delimiterFor(from);
+    const delimiterOut = delimiterFor(to);
+    const outputJson = to === Lang.json;
+
+    let headers: string[] | null = null;
+    let rowCount = 0;
+    const preview: Data = [];
+    let previewBytes = 0;
+    let wroteRow = false;
+    let sentEarlyPreview = false;
+
+    if (outputJson) writer.write("[");
+
+    const parser = createDelimitedParser({
+      delimiter: delimiterIn,
+      skipEmptyLines: true,
+      onRecord: (record) => {
+        if (headers === null) {
+          headers = normalizeHeaders(record);
+          if (headers.length > MAX_COLUMNS) {
+            throw new Error(
+              `Too many columns: ${headers.length.toLocaleString()} exceeds the ${MAX_COLUMNS.toLocaleString()} column limit`,
+            );
+          }
+          return;
+        }
+
+        const currentHeaders = headers;
+
+        if (record.length !== currentHeaders.length) {
+          throw new Error(
+            record.length > currentHeaders.length
+              ? `Too many fields: expected ${currentHeaders.length} fields but parsed ${record.length}`
+              : `Too few fields: expected ${currentHeaders.length} fields but parsed ${record.length}`,
+          );
+        }
+
+        rowCount += 1;
+
+        if (outputJson) {
+          const row = rowFromRecord(record, currentHeaders);
+          const serialized = JSON.stringify(row);
+          writer.write((wroteRow ? "," : "") + serialized);
+          if (
+            preview.length < previewLimit &&
+            (preview.length === 0 || previewBytes + serialized.length <= previewByteLimit)
+          ) {
+            preview.push(row);
+            previewBytes += serialized.length;
+          }
+        } else {
+          const line = serializeDelimitedRow(record, delimiterOut);
+          if (
+            preview.length < previewLimit &&
+            (preview.length === 0 || previewBytes + line.length <= previewByteLimit)
+          ) {
+            preview.push(rowFromRecord(record, currentHeaders));
+            previewBytes += line.length;
+          }
+          writer.write(
+            wroteRow
+              ? ROW_BREAK + line
+              : serializeHeaders(currentHeaders, delimiterOut) +
+                  ROW_BREAK +
+                  line,
+          );
+        }
+        wroteRow = true;
+
+        if (!sentEarlyPreview && rowCount >= earlyPreviewLimit) {
+          sentEarlyPreview = true;
+          emitPreview(currentHeaders, preview, rowCount, true);
+        }
+      },
+    });
+
+    for await (const { text, bytes } of decodeUtf8WithSize(source)) {
+      ensureNotAborted();
+      bytesProcessed += bytes;
+      if (text.length > 0) parser.push(text);
+      rowsProcessed = rowCount;
+      if (writer.needsFlush()) await writer.flush();
+      report(false, "writing");
+    }
+
+    parser.end();
+
+    if (outputJson) writer.write("]");
+    await writer.flush();
+
+    const finalHeaders = headers ?? [];
+    emitPreview(finalHeaders, preview, rowCount, false);
+
+    return { headers: finalHeaders, rowCount, preview };
+  };
+
+  const runJson = async (): Promise<RunResult> => {
+    passes = 2;
+
+    const headersSet = new Set<string>();
+    const preview: Data = [];
+    let previewBytes = 0;
+    let rowCount = 0;
+    let sentEarlyPreview = false;
+
+    const firstPass = createJsonArrayParser((raw) => {
+      const row = parseJsonRecord(raw);
+      for (const key of Object.keys(row)) headersSet.add(key);
+      if (headersSet.size > MAX_COLUMNS) {
+        throw new Error(
+          `Too many columns: ${headersSet.size.toLocaleString()} exceeds the ${MAX_COLUMNS.toLocaleString()} column limit`,
+        );
+      }
+      rowCount += 1;
+      if (
+        preview.length < previewLimit &&
+        (preview.length === 0 || previewBytes + raw.length <= previewByteLimit)
+      ) {
+        preview.push(row);
+        previewBytes += raw.length;
+      }
+
+      if (!sentEarlyPreview && rowCount >= earlyPreviewLimit) {
+        sentEarlyPreview = true;
+        emitPreview(Array.from(headersSet), preview, rowCount, true);
+      }
+    });
+
+    for await (const { text, bytes } of decodeUtf8WithSize(source)) {
+      ensureNotAborted();
+      bytesProcessed += bytes;
+      if (text.length > 0) firstPass.push(text);
+      rowsProcessed = rowCount;
+      if (writer.needsFlush()) await writer.flush();
+      report(false, "reading");
+    }
+
+    firstPass.end();
+    emitPreview(Array.from(headersSet), preview, rowCount, false);
+
+    const headers = Array.from(headersSet);
+    const outputJson = to === Lang.json;
+    const delimiterOut = delimiterFor(to);
+
+    pass = 2;
+    bytesProcessed = 0;
+    rowsProcessed = 0;
+    report(true, "writing");
+
+    if (outputJson) writer.write("[");
+
+    let wroteRow = false;
+    let rowsWritten = 0;
+
+    const secondPass = createJsonArrayParser((raw) => {
+      const row = parseJsonRecord(raw);
+
+      if (!outputJson && headers.length === 0) {
+        // papaparse writes one row break between rows even when there are no
+        // columns (e.g. a JSON array of empty objects).
+        if (rowsWritten > 0) writer.write(ROW_BREAK);
+        rowsWritten += 1;
+        return;
+      }
+
+      if (outputJson) {
+        for (const key of headers) {
+          if (!(key in row)) row[key] = "";
+        }
+        writer.write((wroteRow ? "," : "") + JSON.stringify(row));
+      } else {
+        const line = serializeObjectRow(row, headers, delimiterOut);
+        writer.write(
+          wroteRow
+            ? ROW_BREAK + line
+            : serializeHeaders(headers, delimiterOut) + ROW_BREAK + line,
+        );
+      }
+
+      wroteRow = true;
+      rowsWritten += 1;
+    });
+
+    for await (const { text, bytes } of decodeUtf8WithSize(source)) {
+      ensureNotAborted();
+      bytesProcessed += bytes;
+      if (text.length > 0) secondPass.push(text);
+      rowsProcessed = rowsWritten;
+      if (writer.needsFlush()) await writer.flush();
+      report(false, "writing");
+    }
+
+    secondPass.end();
+
+    if (outputJson) writer.write("]");
+    await writer.flush();
+
+    return { headers, rowCount, preview };
+  };
+
+  try {
+    const result =
+      from === Lang.json ? await runJson() : await runDelimited();
+
+    await writer.flush();
+    const closed = await sink.close();
+
+    finished = true;
+    bytesProcessed = totalBytes;
+    report(true, "done");
+
+    return {
+      headers: result.headers,
+      rowCount: result.rowCount,
+      preview: result.preview,
+      output: {
+        kind: closed.kind,
+        name: closed.name,
+        blob: closed.blob,
+        mime: closed.mime || MIME[to],
+        extension: to,
+        size: closed.size,
+      },
+    };
+  } catch (error) {
+    try {
+      await sink.abort();
+    } catch {
+      // The original error matters more than a failed cleanup.
+    }
+    throw error;
+  }
+};
