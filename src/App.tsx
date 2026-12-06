@@ -8,7 +8,11 @@ import { detectFormat } from "./Logic/auto_detect_format";
 import type { Settings } from "./Logic/types";
 import { SupportedLanguage } from "./Components/types";
 import { spawnStreamingWorker } from "./Logic/streaming/streamingWorker";
-import { removeOpfsFile } from "./Logic/download";
+import DownloadAsFile, {
+  downloadLargeOutput,
+  readBlobText,
+  removeOpfsFile,
+} from "./Logic/download";
 import { runPipeline } from "./Logic/streaming/runtime/pipeline";
 import { createMemorySink } from "./Logic/streaming/runtime/sinks";
 import useDebounce from "./Logic/useDebounce";
@@ -19,8 +23,15 @@ import {
   detectFileFormat,
   formatFromFileName,
 } from "./Logic/streaming/source";
-import type { StreamingJobState } from "./Logic/streaming/runtime/job";
-import { createStreamingJobState } from "./Logic/streaming/runtime/job";
+import type {
+  ConversionState,
+  StreamingJobState,
+} from "./Logic/streaming/runtime/job";
+import {
+  createConversionState,
+  createStreamingJobState,
+} from "./Logic/streaming/runtime/job";
+import type { OutputDescriptor } from "./Logic/streaming/core/types";
 import type {
   StreamingJobRequest,
   StreamingJobResponse,
@@ -61,11 +72,20 @@ const DataTool = () => {
   const [activeSampleKey, setActiveSampleKey] = useState<string | undefined>();
   const [largeSourceFile, setLargeSourceFile] = useState<File | null>(null);
   const [job, setJob] = useState<StreamingJobState | null>(null);
+  const [conversion, setConversion] = useState<ConversionState | null>(null);
   const [retry, setRetry] = useState(0);
   const workerRef = useRef<Worker | null>(null);
   const outputNameRef = useRef<string | null>(null);
+  const conversionWorkerRef = useRef<Worker | null>(null);
+  const conversionOutputNameRef = useRef<string | null>(null);
+  const autoDownloadRef = useRef(false);
+  const toLangRef = useRef(toLang.language);
   const selectionRef = useRef(0);
   const [api, contextHolder] = notification.useNotification();
+
+  useEffect(() => {
+    toLangRef.current = toLang.language;
+  }, [toLang.language]);
 
   const isLargeSource = largeSourceFile !== null;
 
@@ -111,16 +131,71 @@ const DataTool = () => {
     SetSettings(userSettings);
   }, [fromLang, toLang, isAutoDetect]);
 
+  const disposeConversion = useCallback(() => {
+    conversionWorkerRef.current?.terminate();
+    conversionWorkerRef.current = null;
+    const name = conversionOutputNameRef.current;
+    conversionOutputNameRef.current = null;
+    if (name) void removeOpfsFile(name);
+    autoDownloadRef.current = false;
+  }, []);
+
+  const downloadOutput = useCallback(
+    async (output: OutputDescriptor, to: SupportedLanguage) => {
+      try {
+        if (output.kind === "opfs") {
+          await downloadLargeOutput(output);
+        } else {
+          const text =
+            output.text ??
+            (output.blob ? await readBlobText(output.blob) : "");
+          DownloadAsFile(
+            to,
+            "data-tool-output",
+            getSettings(to).Prettify(text),
+          );
+        }
+
+        api.success({
+          title: `${to.toUpperCase()} downloaded`,
+          description: `Saved as data-tool-output.${to}.`,
+          duration: 2.5,
+        });
+      } catch (downloadError) {
+        api.error({
+          title: "Couldn't save that file",
+          description:
+            downloadError instanceof Error
+              ? downloadError.message
+              : String(downloadError),
+          duration: 3,
+        });
+      }
+    },
+    [api],
+  );
+
   useEffect(() => {
     if (!sourceFile) {
       setJob(null);
+      setConversion(null);
       return;
     }
 
     let cancelled = false;
     let worker: Worker | null = null;
     const currentSource = sourceFile;
-    setJob(createStreamingJobState());
+    const currentFrom = activeFromLang.language;
+    const jobTo = toLangRef.current;
+
+    disposeConversion();
+    setConversion(null);
+    setJob({
+      ...createStreamingJobState(),
+      sourceFile: currentSource,
+      from: currentFrom,
+      isLarge: isLargeSource,
+    });
 
     const start = async () => {
       let source: StreamingSource;
@@ -177,23 +252,40 @@ const DataTool = () => {
           }
 
           if (message.type === "done") {
-            outputNameRef.current = message.result.output.name ?? null;
+            if (message.result.kind !== "parse") return;
+            const result = message.result;
+            const outputMatches = toLangRef.current === jobTo;
+            if (!outputMatches && result.output.name) {
+              void removeOpfsFile(result.output.name);
+            }
+            outputNameRef.current = outputMatches
+              ? result.output.name ?? null
+              : null;
             activeWorker.terminate();
             if (workerRef.current === activeWorker) workerRef.current = null;
-            setJob((previous) => ({
-              status: "done",
-              progress: previous?.progress ?? null,
-              preview: {
-                headers: message.result.headers,
-                rows: message.result.preview,
-                rowCount: message.result.rowCount,
-                partial: false,
-              },
-              rows: message.result.rows,
-              output: message.result.output,
-              streamingToDisk: message.result.streamingToDisk,
-              error: null,
-            }));
+            setJob((previous) => {
+              const base =
+                previous ?? createStreamingJobState();
+              return {
+                ...base,
+                status: "done",
+                progress: previous?.progress ?? null,
+                preview: {
+                  headers: result.headers,
+                  rows: result.preview,
+                  rowCount: result.rowCount,
+                  partial: false,
+                },
+                rows: result.rows,
+                output: outputMatches ? result.output : null,
+                outputFormat: outputMatches ? jobTo : null,
+                sourceFile: currentSource,
+                from: currentFrom,
+                isLarge: isLargeSource,
+                streamingToDisk: result.streamingToDisk,
+                error: null,
+              };
+            });
             return;
           }
 
@@ -221,6 +313,9 @@ const DataTool = () => {
                   ...createStreamingJobState(),
                   status: "error",
                   error: message.message,
+                  sourceFile: currentSource,
+                  from: currentFrom,
+                  isLarge: isLargeSource,
                 },
           );
         };
@@ -266,8 +361,8 @@ const DataTool = () => {
         const request: StreamingJobRequest = {
           type: "start",
           source,
-          from: activeFromLang.language,
-          to: toLang.language,
+          from: currentFrom,
+          to: jobTo,
           previewRows: PREVIEW_ROWS,
           retainRows: !isLargeSource,
           outputMode: isLargeSource ? "auto" : "memory",
@@ -286,7 +381,7 @@ const DataTool = () => {
         if (!isLargeSource && source.bytes) {
           try {
             const bytes = source.bytes;
-            const sink = createMemorySink(MIME[toLang.language]);
+            const sink = createMemorySink(MIME[jobTo]);
             const result = await runPipeline({
               source: {
                 size: bytes.byteLength,
@@ -294,16 +389,17 @@ const DataTool = () => {
                   yield new Uint8Array(bytes);
                 },
               },
-              from: activeFromLang.language,
-              to: toLang.language,
+              from: currentFrom,
+              to: jobTo,
               sink,
               retainRows: true,
               previewRows: PREVIEW_ROWS,
             });
             if (cancelled) return;
+            const outputMatches = toLangRef.current === jobTo;
             setJob({
+              ...createStreamingJobState(),
               status: "done",
-              progress: null,
               preview: {
                 headers: result.headers,
                 rows: result.preview,
@@ -311,7 +407,11 @@ const DataTool = () => {
                 partial: false,
               },
               rows: result.rows,
-              output: result.output,
+              output: outputMatches ? result.output : null,
+              outputFormat: outputMatches ? jobTo : null,
+              sourceFile: currentSource,
+              from: currentFrom,
+              isLarge: isLargeSource,
               streamingToDisk: false,
               error: null,
             });
@@ -352,8 +452,15 @@ const DataTool = () => {
         outputNameRef.current = null;
         void removeOpfsFile(name);
       }
+      disposeConversion();
     };
-  }, [sourceFile, activeFromLang.language, toLang.language, isLargeSource, retry]);
+  }, [
+    sourceFile,
+    activeFromLang.language,
+    isLargeSource,
+    retry,
+    disposeConversion,
+  ]);
 
   const disposeJob = useCallback(() => {
     workerRef.current?.terminate();
@@ -363,25 +470,253 @@ const DataTool = () => {
     if (name) void removeOpfsFile(name);
   }, []);
 
-  const handleCancel = useCallback(() => {
-    selectionRef.current += 1;
-    disposeJob();
-    setJob((previous) =>
-      previous ? { ...previous, status: "cancelled" } : previous,
-    );
-  }, [disposeJob]);
+  const startConversion = useCallback(
+    async (autoDownload: boolean) => {
+      if (!job || job.status !== "done") return;
+      const to = toLangRef.current;
 
-  const handleRetry = useCallback(() => {
+      if (job.output && job.outputFormat === to) {
+        if (autoDownload) await downloadOutput(job.output, to);
+        return;
+      }
+
+      if (
+        conversion?.status === "done" &&
+        conversion.to === to &&
+        conversion.output
+      ) {
+        if (autoDownload) await downloadOutput(conversion.output, to);
+        return;
+      }
+
+      if (conversion?.status === "running" && conversion.to === to) {
+        if (autoDownload) autoDownloadRef.current = true;
+        return;
+      }
+
+      disposeConversion();
+      setConversion(createConversionState(to));
+      autoDownloadRef.current = autoDownload;
+
+      const headers = job.preview?.headers ?? [];
+      const worker = spawnStreamingWorker();
+      conversionWorkerRef.current = worker;
+
+      worker.onmessage = (event: MessageEvent<StreamingJobResponse>) => {
+        const message = event.data;
+
+        if (message.type === "output-started") {
+          conversionOutputNameRef.current = message.name;
+          return;
+        }
+
+        if (message.type === "progress") {
+          setConversion((previous) =>
+            previous
+              ? { ...previous, progress: message.progress }
+              : previous,
+          );
+          return;
+        }
+
+        if (message.type === "preview") return;
+
+        if (message.type === "done") {
+          if (message.result.kind !== "convert") return;
+          const result = message.result;
+          if (toLangRef.current !== to) {
+            if (result.output.name) void removeOpfsFile(result.output.name);
+            worker.terminate();
+            if (conversionWorkerRef.current === worker) {
+              conversionWorkerRef.current = null;
+            }
+            return;
+          }
+          conversionOutputNameRef.current = result.output.name ?? null;
+          worker.terminate();
+          if (conversionWorkerRef.current === worker) {
+            conversionWorkerRef.current = null;
+          }
+          setConversion((previous) => ({
+            status: "done",
+            to,
+            progress: previous?.progress ?? null,
+            output: result.output,
+            error: null,
+          }));
+          if (autoDownloadRef.current) {
+            autoDownloadRef.current = false;
+            void downloadOutput(result.output, to);
+          }
+          return;
+        }
+
+        if (message.type === "cancelled") {
+          const name = conversionOutputNameRef.current;
+          conversionOutputNameRef.current = null;
+          if (name) void removeOpfsFile(name);
+          autoDownloadRef.current = false;
+          worker.terminate();
+          if (conversionWorkerRef.current === worker) {
+            conversionWorkerRef.current = null;
+          }
+          setConversion((previous) =>
+            previous
+              ? { ...previous, status: "cancelled", output: null }
+              : previous,
+          );
+          return;
+        }
+
+        const failedName = conversionOutputNameRef.current;
+        conversionOutputNameRef.current = null;
+        if (failedName) void removeOpfsFile(failedName);
+        autoDownloadRef.current = false;
+        worker.terminate();
+        if (conversionWorkerRef.current === worker) {
+          conversionWorkerRef.current = null;
+        }
+        setConversion((previous) =>
+          previous
+            ? { ...previous, status: "error", error: message.message }
+            : {
+                status: "error",
+                to,
+                progress: null,
+                output: null,
+                error: message.message,
+              },
+        );
+      };
+
+      worker.onerror = (event) => {
+        autoDownloadRef.current = false;
+        worker.terminate();
+        if (conversionWorkerRef.current === worker) {
+          conversionWorkerRef.current = null;
+        }
+        setConversion((previous) =>
+          previous
+            ? {
+                ...previous,
+                status: "error",
+                error:
+                  event.message ||
+                  "The conversion worker could not start.",
+              }
+            : previous,
+        );
+      };
+
+      worker.onmessageerror = () => {
+        autoDownloadRef.current = false;
+        worker.terminate();
+        if (conversionWorkerRef.current === worker) {
+          conversionWorkerRef.current = null;
+        }
+        setConversion((previous) =>
+          previous
+            ? {
+                ...previous,
+                status: "error",
+                error: "The conversion worker sent an unreadable message.",
+              }
+            : previous,
+        );
+      };
+
+      const request: StreamingJobRequest =
+        job.isLarge && job.sourceFile
+          ? {
+              type: "convert",
+              to,
+              headers,
+              rowCount: job.preview?.rowCount ?? job.rows.length,
+              outputMode: "auto",
+              source: { size: job.sourceFile.size, file: job.sourceFile },
+              from: job.from,
+            }
+          : {
+              type: "convert",
+              to,
+              headers,
+              rowCount: job.preview?.rowCount ?? job.rows.length,
+              outputMode: "memory",
+              rows: job.rows,
+            };
+
+      worker.postMessage(request);
+    },
+    [conversion, disposeConversion, downloadOutput, job],
+  );
+
+  useEffect(() => {
+    if (!job || job.status !== "done" || job.isLarge) return;
+    if (job.output && job.outputFormat === toLang.language) return;
+    if (conversion && conversion.to === toLang.language) return;
+    void startConversion(false);
+  }, [job, conversion, toLang.language, startConversion]);
+
+  const handleDownload = useCallback(async () => {
+    if (!job || job.status !== "done") return;
+    const to = toLangRef.current;
+
+    if (job.output && job.outputFormat === to) {
+      await downloadOutput(job.output, to);
+      return;
+    }
+
+    if (
+      conversion?.status === "done" &&
+      conversion.to === to &&
+      conversion.output
+    ) {
+      await downloadOutput(conversion.output, to);
+      return;
+    }
+
+    await startConversion(true);
+  }, [conversion, downloadOutput, job, startConversion]);
+
+  const handleCancel = useCallback(() => {
+    if (job?.status === "running") {
+      selectionRef.current += 1;
+      disposeJob();
+      disposeConversion();
+      setConversion(null);
+      setJob((previous) =>
+        previous ? { ...previous, status: "cancelled" } : previous,
+      );
+      return;
+    }
+
+    if (conversion?.status === "running") {
+      disposeConversion();
+      setConversion((previous) =>
+        previous
+          ? { ...previous, status: "cancelled", output: null }
+          : previous,
+      );
+    }
+  }, [conversion?.status, disposeConversion, disposeJob, job?.status]);
+
+  const handleRetryParse = useCallback(() => {
     setRetry((count) => count + 1);
   }, []);
+
+  const handleRetryConversion = useCallback(() => {
+    void startConversion(false);
+  }, [startConversion]);
 
   const resetSource = useCallback(() => {
     selectionRef.current += 1;
     disposeJob();
+    disposeConversion();
+    setConversion(null);
     setJob(null);
     setLargeSourceFile(null);
     setActiveSampleKey(undefined);
-  }, [disposeJob]);
+  }, [disposeConversion, disposeJob]);
 
   const handleValueChange = useCallback(
     (nextValue: string) => {
@@ -431,9 +766,21 @@ const DataTool = () => {
 
   const handleOutputFormatChange = useCallback(
     (language: SupportedLanguage) => {
-      setToLang(getSettings(language));
+      const next = getSettings(language);
+      toLangRef.current = next.language;
+      setToLang(next);
+      disposeConversion();
+      setConversion(null);
+      setJob((previous) => {
+        if (!previous) return previous;
+        if (previous.output && previous.outputFormat !== next.language) {
+          if (previous.output.name) void removeOpfsFile(previous.output.name);
+          return { ...previous, output: null, outputFormat: null };
+        }
+        return previous;
+      });
     },
-    [],
+    [disposeConversion],
   );
 
   const handleAutoDetectChange = useCallback(
@@ -458,6 +805,7 @@ const DataTool = () => {
       resetSource();
       setValue(sample.value);
       setFromLang(getSettings(sample.from));
+      toLangRef.current = sample.to;
       setToLang(getSettings(sample.to));
       setIsAutoDetect(true);
       setFileName(`${sample.key}.${sample.from}`);
@@ -526,6 +874,20 @@ const DataTool = () => {
     [api, resetSource],
   );
 
+  const activeOutput = useMemo(() => {
+    if (
+      job?.status === "done" &&
+      job.output &&
+      job.outputFormat === toLang.language
+    ) {
+      return job.output;
+    }
+    if (conversion?.status === "done" && conversion.to === toLang.language) {
+      return conversion.output;
+    }
+    return null;
+  }, [conversion, job, toLang.language]);
+
   return (
     <div className="app">
       {contextHolder}
@@ -569,6 +931,8 @@ const DataTool = () => {
 
           <OutputPanel
             job={job}
+            conversion={conversion}
+            activeOutput={activeOutput}
             isLarge={isLargeSource}
             isPending={isPending}
             hasInput={hasInput}
@@ -576,8 +940,10 @@ const DataTool = () => {
             onFormatChange={handleOutputFormatChange}
             onSelectSample={handleSelectSample}
             api={api}
+            onDownload={handleDownload}
             onCancel={handleCancel}
-            onRetry={handleRetry}
+            onRetryParse={handleRetryParse}
+            onRetryConversion={handleRetryConversion}
           />
         </section>
 

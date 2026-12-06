@@ -91,6 +91,10 @@ export interface PipelineOptions {
   earlyPreviewRows?: number;
   /** Retain every parsed row in `rows` instead of only the bounded preview. */
   retainRows?: boolean;
+  /** Known JSON union headers; skips the header-discovery pass. */
+  knownHeaders?: string[];
+  /** Expected row count for a conversion that skips header discovery. */
+  expectedRowCount?: number;
   onProgress?: (progress: JobProgress) => void;
   onPreview?: (preview: PreviewSnapshot) => void;
   /** Injectable clock for deterministic tests and profiling. */

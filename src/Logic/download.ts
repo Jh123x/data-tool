@@ -29,6 +29,19 @@ const removeOpfsFileLater = (name: string): void => {
   }, 10 * 60 * 1000);
 };
 
+export const readBlobText = (blob: Blob): Promise<string> => {
+  if (typeof blob.text === "function") return blob.text();
+  if (typeof FileReader !== "undefined") {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+  }
+  return Promise.reject(new Error("This browser cannot read the output"));
+};
+
 const triggerDownload = (blob: Blob, fileName: string): void => {
   const url = window.URL.createObjectURL(blob);
   const anchor = document.createElement("a");

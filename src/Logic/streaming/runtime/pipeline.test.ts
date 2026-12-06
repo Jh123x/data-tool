@@ -3,7 +3,7 @@ import { SupportedLanguage } from "../../../Components/types";
 import { CsvType } from "../../csv";
 import { JsonType } from "../../json";
 import { TsvType } from "../../tsv";
-import { runPipeline } from "./pipeline";
+import { runPipeline, runRowsPipeline } from "./pipeline";
 import type {
   ByteSource,
   JobProgress,
@@ -374,6 +374,70 @@ describe("runPipeline consistency matrix", () => {
         expect(retained.rows).toEqual(baseline.rows);
       }
     }
+  });
+
+  test("serialises retained rows without reparsing the source", async () => {
+    const retained = await run(
+      jsonInput,
+      SupportedLanguage.json,
+      SupportedLanguage.csv,
+      7,
+      undefined,
+      { retainRows: true, simd: true },
+    );
+    const headers = retained.previews[retained.previews.length - 1].headers;
+
+    for (const to of [
+      SupportedLanguage.csv,
+      SupportedLanguage.tsv,
+      SupportedLanguage.json,
+    ]) {
+      const full = await run(
+        jsonInput,
+        SupportedLanguage.json,
+        to,
+        7,
+        undefined,
+        { simd: true },
+      );
+      const sink = new CollectingSink();
+      const result = await runRowsPipeline({
+        rows: retained.rows,
+        headers,
+        to,
+        sink,
+      });
+
+      expect(sink.chunks.join("")).toBe(full.output);
+      expect(result.output.size).toBeGreaterThan(0);
+    }
+  });
+
+  test("converts JSON with known headers in a single pass", async () => {
+    const full = await run(
+      jsonInput,
+      SupportedLanguage.json,
+      SupportedLanguage.csv,
+      7,
+      undefined,
+      { simd: true },
+    );
+    const headers = full.previews[full.previews.length - 1].headers;
+    const known = await run(
+      jsonInput,
+      SupportedLanguage.json,
+      SupportedLanguage.csv,
+      7,
+      undefined,
+      {
+        simd: true,
+        knownHeaders: headers,
+        expectedRowCount: full.rowCount,
+      },
+    );
+
+    expect(known.output).toBe(full.output);
+    expect(known.rowCount).toBe(full.rowCount);
   });
 
   test("reads a source that only provides arrayBuffer", async () => {

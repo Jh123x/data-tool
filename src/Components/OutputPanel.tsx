@@ -4,13 +4,17 @@ import type { NotificationInstance } from "antd/es/notification/interface";
 import type { Settings } from "../Logic/types";
 import type { SupportedLanguage } from "./types";
 import type { SampleData } from "../Logic/samples";
-import type { StreamingJobState } from "../Logic/streaming/runtime/job";
+import type {
+  ConversionState,
+  StreamingJobState,
+} from "../Logic/streaming/runtime/job";
+import type { OutputDescriptor } from "../Logic/streaming/core/types";
 import {
   formatBytes,
   formatDuration,
   formatRate,
 } from "../Logic/streaming/core/bytes";
-import DownloadAsFile, { downloadLargeOutput } from "../Logic/download";
+import { readBlobText } from "../Logic/download";
 import { copyText } from "../Logic/clipboard";
 import { DataPreview } from "./DataPreview";
 import { Loading } from "./Loading";
@@ -27,21 +31,10 @@ import {
   WarningIcon,
 } from "./Icons";
 
-const readBlobText = (blob: Blob): Promise<string> => {
-  if (typeof blob.text === "function") return blob.text();
-  if (typeof FileReader !== "undefined") {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result ?? ""));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsText(blob);
-    });
-  }
-  return Promise.reject(new Error("This browser cannot read the output"));
-};
-
 interface OutputPanelProps {
   job: StreamingJobState | null;
+  conversion: ConversionState | null;
+  activeOutput: OutputDescriptor | null;
   isLarge: boolean;
   isPending: boolean;
   hasInput: boolean;
@@ -49,8 +42,10 @@ interface OutputPanelProps {
   onFormatChange: (language: SupportedLanguage) => void;
   onSelectSample: (sample: SampleData) => void;
   api: NotificationInstance;
-  onCancel?: () => void;
-  onRetry?: () => void;
+  onDownload: () => void;
+  onCancel: () => void;
+  onRetryParse: () => void;
+  onRetryConversion: () => void;
 }
 
 const StreamingProgress = ({
@@ -98,7 +93,7 @@ const StreamingProgress = ({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        aria-label="Large file progress"
+        aria-label="Conversion progress"
       >
         <span
           className={`stream-progress__fill${done ? " is-done" : ""}`}
@@ -121,7 +116,9 @@ const StreamingProgress = ({
           ? job.streamingToDisk
             ? "Converted on disk. The whole result was never held in memory."
             : "Converted in memory because this browser blocked on-disk streaming."
-          : "Streaming the file in chunks — the page stays responsive."}
+          : job.isLarge
+            ? "Streaming the file in chunks — the preview stays available."
+            : "Serialising the retained rows — the input is not re-read."}
       </p>
     </div>
   );
@@ -129,6 +126,8 @@ const StreamingProgress = ({
 
 export const OutputPanel = ({
   job,
+  conversion,
+  activeOutput,
   isLarge,
   isPending,
   hasInput,
@@ -136,8 +135,10 @@ export const OutputPanel = ({
   onFormatChange,
   onSelectSample,
   api,
+  onDownload,
   onCancel,
-  onRetry,
+  onRetryParse,
+  onRetryConversion,
 }: OutputPanelProps) => {
   const [formatted, setFormatted] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
@@ -146,17 +147,17 @@ export const OutputPanel = ({
   useEffect(() => {
     setShowCode(false);
 
-    if (!job || job.status !== "done" || isLarge) {
+    if (!activeOutput || isLarge) {
       setFormatted(null);
       return;
     }
 
-    if (typeof job.output?.text === "string") {
-      setFormatted(toLang.Prettify(job.output.text));
+    if (typeof activeOutput.text === "string") {
+      setFormatted(toLang.Prettify(activeOutput.text));
       return;
     }
 
-    const blob = job.output?.blob;
+    const blob = activeOutput.blob;
     if (!blob) {
       setFormatted(null);
       return;
@@ -175,7 +176,7 @@ export const OutputPanel = ({
     return () => {
       cancelled = true;
     };
-  }, [job, isLarge, toLang]);
+  }, [activeOutput, isLarge, toLang]);
 
   const rows =
     job?.status === "done"
@@ -183,11 +184,26 @@ export const OutputPanel = ({
       : job?.preview?.rows ?? [];
   const previewHeaders = job?.preview?.headers;
   const rowCount = job?.preview?.rowCount ?? rows.length;
-  const running = job?.status === "running";
-  const done = job?.status === "done";
-  const outputReady = done && !!job?.output;
-  const tinyOutputReady = !isLarge && done && formatted !== null;
-  const busy = running || isPending;
+  const jobRunning = job?.status === "running";
+  const jobDone = job?.status === "done";
+  const conversionRunning = conversion?.status === "running";
+  const conversionError = conversion?.status === "error";
+  const tinyOutputReady = !isLarge && formatted !== null;
+  const busy = jobRunning || conversionRunning || isPending;
+  const showRows = rows.length > 0;
+
+  const progressJob: StreamingJobState | null = job
+    ? jobRunning
+      ? job
+      : isLarge && conversionRunning
+        ? {
+            ...job,
+            status: "running",
+            progress: conversion.progress,
+            output: null,
+          }
+        : null
+    : null;
 
   const handleCopy = async () => {
     if (!formatted) return;
@@ -207,39 +223,7 @@ export const OutputPanel = ({
     }
   };
 
-  const handleDownload = () => {
-    if (!formatted) return;
-    DownloadAsFile(toLang.language, "data-tool-output", formatted);
-    api.success({
-      title: `${formatLabel} downloaded`,
-      description: `Saved as data-tool-output.${toLang.language}.`,
-      duration: 2.5,
-    });
-  };
-
-  const handleLargeDownload = async () => {
-    if (!job?.output) return;
-    try {
-      await downloadLargeOutput(job.output);
-      api.success({
-        title: `${formatLabel} downloaded`,
-        description: `Saved as data-tool-output.${toLang.language}.`,
-        duration: 2.5,
-      });
-    } catch (downloadError) {
-      api.error({
-        title: "Couldn't save that file",
-        description:
-          downloadError instanceof Error
-            ? downloadError.message
-            : String(downloadError),
-        duration: 3,
-      });
-    }
-  };
-
   const showLoadingState = !job && isPending;
-  const showRows = rows.length > 0;
 
   return (
     <section
@@ -268,29 +252,25 @@ export const OutputPanel = ({
           <div className="output-state__icon output-state__icon--error">
             <WarningIcon width={22} height={22} />
           </div>
-          <h3>We couldn&apos;t convert that file</h3>
+          <h3>We couldn&apos;t read that file</h3>
           <p className="output-state__message">{job.error}</p>
           <p className="output-state__hint">
             Try again, or switch the input format on the left.
           </p>
-          {onRetry && (
-            <Button size="large" onClick={onRetry}>
-              Try again
-            </Button>
-          )}
+          <Button size="large" onClick={onRetryParse}>
+            Try again
+          </Button>
         </div>
       ) : job?.status === "cancelled" ? (
         <div className="output-state">
           <div className="output-state__icon">
             <TableIcon width={22} height={22} />
           </div>
-          <h3>Conversion cancelled</h3>
+          <h3>Reading cancelled</h3>
           <p>No output file was created. Your original file is untouched.</p>
-          {onRetry && (
-            <Button size="large" onClick={onRetry}>
-              Start again
-            </Button>
-          )}
+          <Button size="large" onClick={onRetryParse}>
+            Start again
+          </Button>
         </div>
       ) : showLoadingState ? (
         <div
@@ -304,11 +284,13 @@ export const OutputPanel = ({
       ) : job && showRows ? (
         <>
           <span className="visually-hidden" role="status">
-            {running
-              ? "Converting your data"
-              : done
-                ? `Converted ${rowCount} rows to ${formatLabel}`
-                : ""}
+            {jobRunning
+              ? "Reading your data"
+              : conversionRunning
+                ? "Converting your data"
+                : jobDone
+                  ? `Converted ${rowCount} rows to ${formatLabel}`
+                  : ""}
           </span>
 
           <DataPreview
@@ -318,7 +300,22 @@ export const OutputPanel = ({
             format={toLang.language}
           />
 
-          {isLarge && <StreamingProgress job={job} formatLabel={formatLabel} />}
+          {progressJob && isLarge && (
+            <StreamingProgress job={progressJob} formatLabel={formatLabel} />
+          )}
+
+          {conversionError && (
+            <div className="output-state output-state--error" role="alert">
+              <div className="output-state__icon output-state__icon--error">
+                <WarningIcon width={22} height={22} />
+              </div>
+              <h3>We couldn&apos;t convert to {formatLabel}</h3>
+              <p className="output-state__message">{conversion?.error}</p>
+              <Button size="large" onClick={onRetryConversion}>
+                Try again
+              </Button>
+            </div>
+          )}
 
           {isLarge ? (
             <>
@@ -328,13 +325,13 @@ export const OutputPanel = ({
                   size="large"
                   className="action-primary"
                   icon={<DownloadIcon width={14} height={14} />}
-                  onClick={() => void handleLargeDownload()}
-                  disabled={!outputReady}
-                  loading={running && !job.preview}
+                  onClick={onDownload}
+                  disabled={!jobDone || conversionRunning}
+                  loading={conversionRunning}
                 >
                   Download {formatLabel}
                 </Button>
-                {running && onCancel && (
+                {(jobRunning || conversionRunning) && (
                   <Button size="large" onClick={onCancel}>
                     Cancel
                   </Button>
@@ -342,8 +339,8 @@ export const OutputPanel = ({
               </div>
 
               <p className="output-actions__note">
-                Large outputs are downloaded instead of copied, so the whole
-                result never has to live in page memory.
+                Changing the format keeps this preview. The file is converted
+                when you download, not when you pick a format.
               </p>
             </>
           ) : (
@@ -356,14 +353,14 @@ export const OutputPanel = ({
                   icon={<CopyIcon width={14} height={14} />}
                   onClick={() => void handleCopy()}
                   disabled={!tinyOutputReady}
-                  loading={done && formatted === null}
+                  loading={conversionRunning && !formatted}
                 >
                   Copy {formatLabel}
                 </Button>
                 <Button
                   size="large"
                   icon={<DownloadIcon width={14} height={14} />}
-                  onClick={handleDownload}
+                  onClick={onDownload}
                   disabled={!tinyOutputReady}
                 >
                   Download
@@ -395,7 +392,7 @@ export const OutputPanel = ({
             </>
           )}
         </>
-      ) : job && running ? (
+      ) : job && jobRunning ? (
         <div
           className="output-state output-state--loading"
           role="status"
@@ -410,7 +407,7 @@ export const OutputPanel = ({
               : "Parsing locally — nothing is uploaded."}
           </p>
         </div>
-      ) : job && done && !showRows ? (
+      ) : job && jobDone && !showRows ? (
         <div className="output-state">
           <div className="output-state__icon">
             <TableIcon width={22} height={22} />

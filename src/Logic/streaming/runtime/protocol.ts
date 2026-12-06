@@ -25,9 +25,27 @@ export interface StartStreamingJob {
   outputMode?: "memory" | "auto";
 }
 
-export type StreamingJobRequest = StartStreamingJob | { type: "cancel" };
+export interface ConvertStreamingJob {
+  type: "convert";
+  to: SupportedLanguage;
+  headers: string[];
+  rowCount: number;
+  /** "memory" for retained rows, "auto" for a large source. */
+  outputMode?: "memory" | "auto";
+  /** Retained rows for small inputs; no source read or parse. */
+  rows?: Data;
+  /** Large sources are re-read and converted with the known headers. */
+  source?: StreamingSource;
+  from?: SupportedLanguage;
+}
 
-export interface StreamingJobDone {
+export type StreamingJobRequest =
+  | StartStreamingJob
+  | ConvertStreamingJob
+  | { type: "cancel" };
+
+export interface StreamingParseDone {
+  kind: "parse";
   headers: string[];
   rowCount: number;
   preview: Data;
@@ -36,6 +54,16 @@ export interface StreamingJobDone {
   /** False when the browser had to buffer the output in memory. */
   streamingToDisk: boolean;
 }
+
+export interface StreamingConvertDone {
+  kind: "convert";
+  headers: string[];
+  rowCount: number;
+  output: OutputDescriptor;
+  streamingToDisk: boolean;
+}
+
+export type StreamingJobDone = StreamingParseDone | StreamingConvertDone;
 
 export type StreamingJobResponse =
   | { type: "output-started"; name: string }

@@ -1,4 +1,7 @@
-import { runPipeline } from "../Logic/streaming/runtime/pipeline";
+import {
+  runPipeline,
+  runRowsPipeline,
+} from "../Logic/streaming/runtime/pipeline";
 import {
   createMemorySink,
   createOutputSink,
@@ -64,29 +67,74 @@ const handle = async (request: StreamingJobRequest): Promise<void> => {
       post({ type: "output-started", name: sink.name });
     }
 
-    const result = await runPipeline({
-      source: toByteSource(request.source),
-      from: request.from,
-      to: request.to,
-      sink,
-      signal: controller.signal,
-      previewRows: request.previewRows,
-      retainRows: request.retainRows,
-      onProgress: (progress) => post({ type: "progress", progress }),
-      onPreview: (preview) => post({ type: "preview", preview }),
-    });
+    if (request.type === "convert") {
+      if (request.rows) {
+        const rowsResult = await runRowsPipeline({
+          rows: request.rows,
+          headers: request.headers,
+          to: request.to,
+          sink,
+        });
+        post({
+          type: "done",
+          result: {
+            kind: "convert",
+            headers: request.headers,
+            rowCount: request.rows.length,
+            output: rowsResult.output,
+            streamingToDisk: false,
+          },
+        });
+      } else if (request.source) {
+        const result = await runPipeline({
+          source: toByteSource(request.source),
+          from: request.from ?? SupportedLanguage.csv,
+          to: request.to,
+          sink,
+          signal: controller.signal,
+          knownHeaders: request.headers,
+          expectedRowCount: request.rowCount,
+          onProgress: (progress) => post({ type: "progress", progress }),
+        });
+        post({
+          type: "done",
+          result: {
+            kind: "convert",
+            headers: result.headers,
+            rowCount: result.rowCount,
+            output: result.output,
+            streamingToDisk,
+          },
+        });
+      } else {
+        throw new Error("A conversion needs rows or a source");
+      }
+    } else {
+      const result = await runPipeline({
+        source: toByteSource(request.source),
+        from: request.from,
+        to: request.to,
+        sink,
+        signal: controller.signal,
+        previewRows: request.previewRows,
+        retainRows: request.retainRows,
+        onProgress: (progress) => post({ type: "progress", progress }),
+        onPreview: (preview) => post({ type: "preview", preview }),
+      });
 
-    post({
-      type: "done",
-      result: {
-        headers: result.headers,
-        rowCount: result.rowCount,
-        preview: result.preview,
-        rows: result.rows,
-        output: result.output,
-        streamingToDisk,
-      },
-    });
+      post({
+        type: "done",
+        result: {
+          kind: "parse",
+          headers: result.headers,
+          rowCount: result.rowCount,
+          preview: result.preview,
+          rows: result.rows,
+          output: result.output,
+          streamingToDisk,
+        },
+      });
+    }
   } catch (error) {
     if (controller.signal.aborted) {
       post({ type: "cancelled" });

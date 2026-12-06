@@ -14,6 +14,7 @@ import {
 import type {
   JobPhase,
   JobProgress,
+  OutputDescriptor,
   OutputSink,
   PipelineOptions,
   PipelineResult,
@@ -116,6 +117,82 @@ async function* timedChunks(
     yield next.value;
   }
 }
+
+export interface RowsPipelineOptions {
+  rows: Data;
+  headers: string[];
+  to: SupportedLanguage;
+  sink: OutputSink;
+}
+
+export interface RowsPipelineResult {
+  output: OutputDescriptor;
+}
+
+/**
+ * Serialises already-parsed rows. Used when the output format changes without
+ * re-reading or re-parsing the input (small sources retain every row).
+ */
+export const runRowsPipeline = async (
+  options: RowsPipelineOptions,
+): Promise<RowsPipelineResult> => {
+  const { rows, headers, to, sink } = options;
+  const writer = new StreamWriter(sink);
+  const outputJson = to === Lang.json;
+  const delimiterOut = delimiterFor(to);
+
+  try {
+    if (outputJson) writer.write("[");
+    let wroteRow = false;
+
+    for (const row of rows) {
+      if (outputJson) {
+        const outputRow: Record<string, unknown> = { ...row };
+        for (const key of headers) {
+          if (!(key in outputRow)) outputRow[key] = "";
+        }
+        writer.write((wroteRow ? "," : "") + JSON.stringify(outputRow));
+      } else {
+        const line = serializeObjectRow(row, headers, delimiterOut);
+        writer.write(
+          wroteRow
+            ? ROW_BREAK + line
+            : serializeHeaders(headers, delimiterOut) + ROW_BREAK + line,
+        );
+      }
+      wroteRow = true;
+    }
+
+    if (outputJson) writer.write("]");
+    await writer.flush();
+    const closed = await sink.close();
+
+    if (rows.length > 0 && closed.size === 0) {
+      throw new Error(
+        "Output validation failed: the converted output is empty",
+      );
+    }
+
+    return {
+      output: {
+        kind: closed.kind,
+        name: closed.name,
+        blob: closed.blob,
+        text: closed.text,
+        mime: closed.mime || MIME[to],
+        extension: to,
+        size: closed.size,
+      },
+    };
+  } catch (error) {
+    try {
+      await sink.abort();
+    } catch {
+      // Preserve the original error.
+    }
+    throw error;
+  }
+};
 
 export const runPipeline = async (
   options: PipelineOptions,
@@ -348,69 +425,86 @@ export const runPipeline = async (
   };
 
   const runJson = async (): Promise<RunResult> => {
-    passes = 2;
-
+    const providedHeaders = options.knownHeaders;
     const headersSet = new Set<string>();
     const preview: Data = [];
     const rows: Data | null = retainRows ? [] : null;
     let previewBytes = 0;
     let rowCount = 0;
-    let sentEarlyPreview = false;
 
-    const firstPass = createJsonArrayParser((raw) => {
-      const row = parseJsonRecord(raw);
-      for (const key of Object.keys(row)) headersSet.add(key);
-      if (headersSet.size > MAX_COLUMNS) {
+    let headers: string[];
+    let conversionPassNumber = 1;
+
+    if (providedHeaders) {
+      headers = providedHeaders;
+      passes = 1;
+      rowCount = options.expectedRowCount ?? 0;
+      if (headers.length > MAX_COLUMNS) {
         throw new Error(
-          `Too many columns: ${headersSet.size.toLocaleString()} exceeds the ${MAX_COLUMNS.toLocaleString()} column limit`,
+          `Too many columns: ${headers.length.toLocaleString()} exceeds the ${MAX_COLUMNS.toLocaleString()} column limit`,
         );
       }
-      rowCount += 1;
-      rows?.push(row);
-      if (
-        preview.length < previewLimit &&
-        (preview.length === 0 || previewBytes + raw.length <= previewByteLimit)
-      ) {
-        preview.push(row);
-        previewBytes += raw.length;
+    } else {
+      passes = 2;
+      let sentEarlyPreview = false;
+
+      const firstPass = createJsonArrayParser((raw) => {
+        const row = parseJsonRecord(raw);
+        for (const key of Object.keys(row)) headersSet.add(key);
+        if (headersSet.size > MAX_COLUMNS) {
+          throw new Error(
+            `Too many columns: ${headersSet.size.toLocaleString()} exceeds the ${MAX_COLUMNS.toLocaleString()} column limit`,
+          );
+        }
+        rowCount += 1;
+        rows?.push(row);
+        if (
+          preview.length < previewLimit &&
+          (preview.length === 0 ||
+            previewBytes + raw.length <= previewByteLimit)
+        ) {
+          preview.push(row);
+          previewBytes += raw.length;
+        }
+
+        if (!sentEarlyPreview && rowCount >= earlyPreviewLimit) {
+          sentEarlyPreview = true;
+          emitPreview(Array.from(headersSet), preview, rowCount, true);
+        }
+      }, { scanner: scanner ?? undefined });
+
+      for await (const { text, bytes, hint } of timedChunks(
+        source,
+        onStage,
+        1,
+        now,
+      )) {
+        ensureNotAborted();
+        bytesProcessed += bytes;
+        if (text.length > 0) {
+          const parseStarted = onStage ? now() : 0;
+          firstPass.push(text, hint);
+          markStage("parse", parseStarted, 1);
+        }
+        rowsProcessed = rowCount;
+        if (writer.needsFlush()) {
+          const writeStarted = onStage ? now() : 0;
+          await writer.flush();
+          markStage("write", writeStarted, 1);
+        }
+        report(false, "reading");
       }
 
-      if (!sentEarlyPreview && rowCount >= earlyPreviewLimit) {
-        sentEarlyPreview = true;
-        emitPreview(Array.from(headersSet), preview, rowCount, true);
-      }
-    }, { scanner: scanner ?? undefined });
-
-    for await (const { text, bytes, hint } of timedChunks(
-      source,
-      onStage,
-      1,
-      now,
-    )) {
-      ensureNotAborted();
-      bytesProcessed += bytes;
-      if (text.length > 0) {
-        const parseStarted = onStage ? now() : 0;
-        firstPass.push(text, hint);
-        markStage("parse", parseStarted, 1);
-      }
-      rowsProcessed = rowCount;
-      if (writer.needsFlush()) {
-        const writeStarted = onStage ? now() : 0;
-        await writer.flush();
-        markStage("write", writeStarted, 1);
-      }
-      report(false, "reading");
+      firstPass.end();
+      emitPreview(Array.from(headersSet), preview, rowCount, false);
+      headers = Array.from(headersSet);
+      conversionPassNumber = 2;
     }
 
-    firstPass.end();
-    emitPreview(Array.from(headersSet), preview, rowCount, false);
-
-    const headers = Array.from(headersSet);
     const outputJson = to === Lang.json;
     const delimiterOut = delimiterFor(to);
 
-    pass = 2;
+    pass = conversionPassNumber;
     bytesProcessed = 0;
     rowsProcessed = 0;
     report(true, "writing");
@@ -420,7 +514,7 @@ export const runPipeline = async (
     let wroteRow = false;
     let rowsWritten = 0;
 
-    const secondPass = createJsonArrayParser((raw) => {
+    const conversionPass = createJsonArrayParser((raw) => {
       const row = parseJsonRecord(raw);
 
       if (!outputJson && headers.length === 0) {
@@ -452,41 +546,49 @@ export const runPipeline = async (
     for await (const { text, bytes, hint } of timedChunks(
       source,
       onStage,
-      2,
+      conversionPassNumber,
       now,
     )) {
       ensureNotAborted();
       bytesProcessed += bytes;
       if (text.length > 0) {
         const parseStarted = onStage ? now() : 0;
-        secondPass.push(text, hint);
-        markStage("parse", parseStarted, 2);
+        conversionPass.push(text, hint);
+        markStage("parse", parseStarted, conversionPassNumber);
       }
       rowsProcessed = rowsWritten;
       if (writer.needsFlush()) {
         const writeStarted = onStage ? now() : 0;
         await writer.flush();
-        markStage("write", writeStarted, 2);
+        markStage("write", writeStarted, conversionPassNumber);
       }
       report(false, "writing");
     }
 
-    secondPass.end();
+    conversionPass.end();
 
     if (outputJson) writer.write("]");
     {
       const writeStarted = onStage ? now() : 0;
       await writer.flush();
-      markStage("write", writeStarted, 2);
+      markStage("write", writeStarted, conversionPassNumber);
     }
 
-    if (rowsWritten !== rowCount) {
+    const expectedRows = providedHeaders
+      ? options.expectedRowCount
+      : rowCount;
+    if (expectedRows !== undefined && rowsWritten !== expectedRows) {
       throw new Error(
-        `Output validation failed: wrote ${rowsWritten} of ${rowCount} rows`,
+        `Output validation failed: wrote ${rowsWritten} of ${expectedRows} rows`,
       );
     }
 
-    return { headers, rowCount, preview, rows: rows ?? preview };
+    return {
+      headers,
+      rowCount: providedHeaders ? rowsWritten : rowCount,
+      preview,
+      rows: rows ?? preview,
+    };
   };
 
   try {
