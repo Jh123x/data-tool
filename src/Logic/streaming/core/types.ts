@@ -14,6 +14,8 @@ export interface ByteSource {
 
 export type JobPhase = "reading" | "writing" | "done";
 
+export type PipelineStage = "read" | "parse" | "write" | "close";
+
 export interface JobProgress {
   phase: JobPhase;
   /** 1-based pass over the source. JSON needs two passes; CSV/TSV need one. */
@@ -91,8 +93,10 @@ export interface PipelineOptions {
   retainRows?: boolean;
   onProgress?: (progress: JobProgress) => void;
   onPreview?: (preview: PreviewSnapshot) => void;
-  /** Injectable clock for deterministic tests. */
+  /** Injectable clock for deterministic tests and profiling. */
   now?: () => number;
+  /** Optional stage timing hook for benchmarks; zero work when omitted. */
+  onStage?: (stage: PipelineStage, durationMs: number, pass: number) => void;
   /** Set to false to force the JavaScript scanner fallback. */
   simd?: boolean;
 }

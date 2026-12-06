@@ -35,6 +35,16 @@ class CollectingSink implements OutputSink {
   }
 }
 
+class LosingSink extends CollectingSink {
+  override write(): void {
+    // Simulate a sink that accepts data but fails to persist it.
+  }
+
+  override close(): SinkCloseResult {
+    return { kind: "blob", size: 0, mime: "text/plain" };
+  }
+}
+
 const makeSource = (text: string, chunkSize = 0): ByteSource => {
   const bytes = new TextEncoder().encode(text);
   return {
@@ -557,6 +567,19 @@ describe("runPipeline edge cases and errors", () => {
         SupportedLanguage.csv,
       ),
     ).rejects.toThrow("Quoted field unterminated");
+  });
+
+  test("rejects an empty output even when rows were parsed", async () => {
+    await expect(
+      runPipeline({
+        source: makeSource(csvInput),
+        from: SupportedLanguage.csv,
+        to: SupportedLanguage.json,
+        sink: new LosingSink(),
+        retainRows: true,
+        simd: false,
+      }),
+    ).rejects.toThrow("Output validation failed: the converted output is empty");
   });
 
   test("rejects non-object JSON rows", async () => {

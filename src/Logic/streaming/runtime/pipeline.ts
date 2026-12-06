@@ -17,6 +17,7 @@ import type {
   OutputSink,
   PipelineOptions,
   PipelineResult,
+  PipelineStage,
   PreviewSnapshot,
 } from "../core/types";
 
@@ -100,6 +101,22 @@ interface RunResult {
   rows: Data;
 }
 
+async function* timedChunks(
+  source: PipelineOptions["source"],
+  onStage: PipelineOptions["onStage"],
+  pass: number,
+  now: () => number,
+): AsyncGenerator<{ text: string; bytes: number; hint?: Uint8Array }> {
+  const iterator = decodeUtf8WithSize(source)[Symbol.asyncIterator]();
+  while (true) {
+    const startedAt = onStage ? now() : 0;
+    const next = await iterator.next();
+    if (onStage) onStage("read", now() - startedAt, pass);
+    if (next.done) return;
+    yield next.value;
+  }
+}
+
 export const runPipeline = async (
   options: PipelineOptions,
 ): Promise<PipelineResult> => {
@@ -111,8 +128,13 @@ export const runPipeline = async (
     signal,
     onPreview,
     onProgress,
+    onStage,
     now = () => Date.now(),
   } = options;
+
+  const markStage = (stage: PipelineStage, startedAt: number, stagePass: number): void => {
+    if (onStage) onStage(stage, now() - startedAt, stagePass);
+  };
 
   const scanner = options.simd === false ? null : await loadSimdScanner();
 
@@ -201,6 +223,7 @@ export const runPipeline = async (
     const rows: Data | null = retainRows ? [] : null;
     let previewBytes = 0;
     let wroteRow = false;
+    let rowsWritten = 0;
     let sentEarlyPreview = false;
 
     if (outputJson) writer.write("[");
@@ -267,6 +290,7 @@ export const runPipeline = async (
           }
         }
         wroteRow = true;
+        rowsWritten += 1;
 
         if (!sentEarlyPreview && rowCount >= earlyPreviewLimit) {
           sentEarlyPreview = true;
@@ -275,19 +299,42 @@ export const runPipeline = async (
       },
     });
 
-    for await (const { text, bytes, hint } of decodeUtf8WithSize(source)) {
+    for await (const { text, bytes, hint } of timedChunks(
+      source,
+      onStage,
+      1,
+      now,
+    )) {
       ensureNotAborted();
       bytesProcessed += bytes;
-      if (text.length > 0) parser.push(text, hint);
+      if (text.length > 0) {
+        const parseStarted = onStage ? now() : 0;
+        parser.push(text, hint);
+        markStage("parse", parseStarted, 1);
+      }
       rowsProcessed = rowCount;
-      if (writer.needsFlush()) await writer.flush();
+      if (writer.needsFlush()) {
+        const writeStarted = onStage ? now() : 0;
+        await writer.flush();
+        markStage("write", writeStarted, 1);
+      }
       report(false, "writing");
     }
 
     parser.end();
 
     if (outputJson) writer.write("]");
-    await writer.flush();
+    {
+      const writeStarted = onStage ? now() : 0;
+      await writer.flush();
+      markStage("write", writeStarted, 1);
+    }
+
+    if (rowsWritten !== rowCount) {
+      throw new Error(
+        `Output validation failed: wrote ${rowsWritten} of ${rowCount} rows`,
+      );
+    }
 
     const finalHeaders = headers ?? [];
     emitPreview(finalHeaders, preview, rowCount, false);
@@ -334,12 +381,25 @@ export const runPipeline = async (
       }
     }, { scanner: scanner ?? undefined });
 
-    for await (const { text, bytes, hint } of decodeUtf8WithSize(source)) {
+    for await (const { text, bytes, hint } of timedChunks(
+      source,
+      onStage,
+      1,
+      now,
+    )) {
       ensureNotAborted();
       bytesProcessed += bytes;
-      if (text.length > 0) firstPass.push(text, hint);
+      if (text.length > 0) {
+        const parseStarted = onStage ? now() : 0;
+        firstPass.push(text, hint);
+        markStage("parse", parseStarted, 1);
+      }
       rowsProcessed = rowCount;
-      if (writer.needsFlush()) await writer.flush();
+      if (writer.needsFlush()) {
+        const writeStarted = onStage ? now() : 0;
+        await writer.flush();
+        markStage("write", writeStarted, 1);
+      }
       report(false, "reading");
     }
 
@@ -389,19 +449,42 @@ export const runPipeline = async (
       rowsWritten += 1;
     }, { scanner: scanner ?? undefined });
 
-    for await (const { text, bytes, hint } of decodeUtf8WithSize(source)) {
+    for await (const { text, bytes, hint } of timedChunks(
+      source,
+      onStage,
+      2,
+      now,
+    )) {
       ensureNotAborted();
       bytesProcessed += bytes;
-      if (text.length > 0) secondPass.push(text, hint);
+      if (text.length > 0) {
+        const parseStarted = onStage ? now() : 0;
+        secondPass.push(text, hint);
+        markStage("parse", parseStarted, 2);
+      }
       rowsProcessed = rowsWritten;
-      if (writer.needsFlush()) await writer.flush();
+      if (writer.needsFlush()) {
+        const writeStarted = onStage ? now() : 0;
+        await writer.flush();
+        markStage("write", writeStarted, 2);
+      }
       report(false, "writing");
     }
 
     secondPass.end();
 
     if (outputJson) writer.write("]");
-    await writer.flush();
+    {
+      const writeStarted = onStage ? now() : 0;
+      await writer.flush();
+      markStage("write", writeStarted, 2);
+    }
+
+    if (rowsWritten !== rowCount) {
+      throw new Error(
+        `Output validation failed: wrote ${rowsWritten} of ${rowCount} rows`,
+      );
+    }
 
     return { headers, rowCount, preview, rows: rows ?? preview };
   };
@@ -410,8 +493,20 @@ export const runPipeline = async (
     const result =
       from === Lang.json ? await runJson() : await runDelimited();
 
-    await writer.flush();
+    {
+      const writeStarted = onStage ? now() : 0;
+      await writer.flush();
+      markStage("write", writeStarted, pass);
+    }
+    const closeStarted = onStage ? now() : 0;
     const closed = await sink.close();
+    markStage("close", closeStarted, pass);
+
+    if (result.rowCount > 0 && closed.size === 0) {
+      throw new Error(
+        "Output validation failed: the converted output is empty",
+      );
+    }
 
     finished = true;
     bytesProcessed = totalBytes;
