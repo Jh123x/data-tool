@@ -927,7 +927,7 @@ a {
 
 /* --------------------------------------------------------- large file mode */
 
-.editor__large {
+.editor__file-card {
   display: flex;
   flex: 1;
   align-items: center;
@@ -939,7 +939,7 @@ a {
   text-align: left;
 }
 
-.editor__large-icon {
+.editor__file-card-icon {
   display: grid;
   place-items: center;
   width: 58px;
@@ -952,7 +952,7 @@ a {
   color: var(--warm-coral);
 }
 
-.editor__large-copy {
+.editor__file-card-copy {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -960,7 +960,7 @@ a {
   max-width: 390px;
 }
 
-.editor__large-copy strong {
+.editor__file-card-copy strong {
   overflow: hidden;
   color: #4f453a;
   font-family: var(--warm-mono);
@@ -970,7 +970,7 @@ a {
   white-space: nowrap;
 }
 
-.editor__large-copy span {
+.editor__file-card-copy span {
   color: var(--warm-teal);
   font-size: 11px;
   font-weight: 700;
@@ -978,7 +978,7 @@ a {
   text-transform: uppercase;
 }
 
-.editor__large-copy p {
+.editor__file-card-copy p {
   margin: 4px 0 0;
   color: #8a7a69;
   font-size: 12px;
@@ -2783,19 +2783,19 @@ a {
 }
 
 @media (max-width: 640px) {
-  .editor__large {
+  .editor__file-card {
     flex-direction: column;
     gap: 12px;
     padding: 24px 18px;
     text-align: center;
   }
 
-  .editor__large-copy {
+  .editor__file-card-copy {
     align-items: center;
     max-width: none;
   }
 
-  .editor__large-copy strong {
+  .editor__file-card-copy strong {
     max-width: 100%;
   }
 

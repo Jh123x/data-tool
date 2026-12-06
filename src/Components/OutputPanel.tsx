@@ -35,7 +35,7 @@ interface OutputPanelProps {
   job: StreamingJobState | null;
   conversion: ConversionState | null;
   activeOutput: OutputDescriptor | null;
-  isLarge: boolean;
+  streamOutput: boolean;
   isPending: boolean;
   hasInput: boolean;
   toLang: Settings;
@@ -116,7 +116,7 @@ const StreamingProgress = ({
           ? job.streamingToDisk
             ? "Converted on disk. The whole result was never held in memory."
             : "Converted in memory because this browser blocked on-disk streaming."
-          : job.isLarge
+          : job.profile.streamOutput
             ? "Streaming the file in chunks — the preview stays available."
             : "Serialising the retained rows — the input is not re-read."}
       </p>
@@ -128,7 +128,7 @@ export const OutputPanel = ({
   job,
   conversion,
   activeOutput,
-  isLarge,
+  streamOutput,
   isPending,
   hasInput,
   toLang,
@@ -147,7 +147,7 @@ export const OutputPanel = ({
   useEffect(() => {
     setShowCode(false);
 
-    if (!activeOutput || isLarge) {
+    if (!activeOutput || streamOutput) {
       setFormatted(null);
       return;
     }
@@ -176,7 +176,7 @@ export const OutputPanel = ({
     return () => {
       cancelled = true;
     };
-  }, [activeOutput, isLarge, toLang]);
+  }, [activeOutput, streamOutput, toLang]);
 
   const rows =
     job?.status === "done"
@@ -188,14 +188,14 @@ export const OutputPanel = ({
   const jobDone = job?.status === "done";
   const conversionRunning = conversion?.status === "running";
   const conversionError = conversion?.status === "error";
-  const tinyOutputReady = !isLarge && formatted !== null;
+  const tinyOutputReady = !streamOutput && formatted !== null;
   const busy = jobRunning || conversionRunning || isPending;
   const showRows = rows.length > 0;
 
   const progressJob: StreamingJobState | null = job
     ? jobRunning
       ? job
-      : isLarge && conversionRunning
+      : streamOutput && conversionRunning
         ? {
             ...job,
             status: "running",
@@ -300,7 +300,7 @@ export const OutputPanel = ({
             format={toLang.language}
           />
 
-          {progressJob && isLarge && (
+          {progressJob && streamOutput && (
             <StreamingProgress job={progressJob} formatLabel={formatLabel} />
           )}
 
@@ -317,7 +317,7 @@ export const OutputPanel = ({
             </div>
           )}
 
-          {isLarge ? (
+          {streamOutput ? (
             <>
               <div className="output-actions">
                 <Button
@@ -399,10 +399,10 @@ export const OutputPanel = ({
           aria-live="polite"
         >
           <Loading
-            message={isLarge ? "Streaming your data…" : "Reading your data…"}
+            message={streamOutput ? "Streaming your data…" : "Reading your data…"}
           />
           <p>
-            {isLarge
+            {streamOutput
               ? "Reading in chunks — nothing is uploaded."
               : "Parsing locally — nothing is uploaded."}
           </p>

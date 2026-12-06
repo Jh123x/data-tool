@@ -22,7 +22,7 @@ interface InputPanelProps {
   onClear: () => void;
   onFileSelected: (file: File) => void;
   fileName?: string | null;
-  largeFile?: { name: string; size: number } | null;
+  fileCard?: { name: string; size: number } | null;
 }
 
 export const InputPanel = ({
@@ -35,14 +35,14 @@ export const InputPanel = ({
   onClear,
   onFileSelected,
   fileName,
-  largeFile,
+  fileCard,
 }: InputPanelProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [isDragging, setIsDragging] = useState(false);
-  const isLarge = largeFile != null;
+  const hasFileCard = fileCard != null;
 
   const lineCount = useMemo(() => {
     if (value.length === 0) return 1;
@@ -53,8 +53,8 @@ export const InputPanel = ({
     return count;
   }, [value]);
 
-  const showGutter = !isLarge && lineCount <= MAX_GUTTER_LINES;
-  const displayName = fileName ?? largeFile?.name ?? `input.${fromLang.language}`;
+  const showGutter = !hasFileCard && lineCount <= MAX_GUTTER_LINES;
+  const displayName = fileName ?? fileCard?.name ?? `input.${fromLang.language}`;
 
   const handleScroll = () => {
     if (!textareaRef.current || !gutterRef.current) return;
@@ -100,7 +100,7 @@ export const InputPanel = ({
           Paste your data
         </h2>
         <div className="pane-head__meta">
-          {value.length > 0 || isLarge ? (
+          {value.length > 0 || hasFileCard ? (
             <span
               className={`status-badge${isAutoDetect ? " status-badge--mint" : " status-badge--neutral"}`}
             >
@@ -153,7 +153,7 @@ export const InputPanel = ({
                 onClear();
                 textareaRef.current?.focus();
               }}
-              disabled={value.length === 0 && !isLarge}
+              disabled={value.length === 0 && !hasFileCard}
             >
               Clear
             </button>
@@ -161,15 +161,15 @@ export const InputPanel = ({
         </div>
 
         <div className={`editor__body${showGutter ? "" : " editor__body--no-gutter"}`}>
-          {isLarge ? (
-            <div className="editor__large">
-              <div className="editor__large-icon" aria-hidden="true">
+          {hasFileCard ? (
+            <div className="editor__file-card">
+              <div className="editor__file-card-icon" aria-hidden="true">
                 <FileIcon width={26} height={26} />
               </div>
-              <div className="editor__large-copy">
-                <strong>{largeFile.name}</strong>
+              <div className="editor__file-card-copy">
+                <strong>{fileCard.name}</strong>
                 <span>
-                  {formatBytes(largeFile.size)} · streaming mode
+                  {formatBytes(fileCard.size)} · streaming mode
                 </span>
                 <p>
                   Processed in chunks by a worker, so the whole file never has
@@ -220,9 +220,9 @@ export const InputPanel = ({
             Upload a file
           </button>
           <span className="editor__stats">
-            {isLarge && largeFile ? (
+            {hasFileCard && fileCard ? (
               <>
-                {formatBytes(largeFile.size)} · streaming
+                {formatBytes(fileCard.size)} · streaming
               </>
             ) : (
               <>

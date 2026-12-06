@@ -19,9 +19,9 @@ import useDebounce from "./Logic/useDebounce";
 import type { SampleData } from "./Logic/samples";
 import {
   PREVIEW_ROWS,
-  LARGE_SOURCE_THRESHOLD,
   detectFileFormat,
   formatFromFileName,
+  getSourceProfile,
 } from "./Logic/streaming/source";
 import type {
   ConversionState,
@@ -70,7 +70,7 @@ const DataTool = () => {
   );
   const [fileName, setFileName] = useState<string | null>(null);
   const [activeSampleKey, setActiveSampleKey] = useState<string | undefined>();
-  const [largeSourceFile, setLargeSourceFile] = useState<File | null>(null);
+  const [streamedSourceFile, setLargeSourceFile] = useState<File | null>(null);
   const [job, setJob] = useState<StreamingJobState | null>(null);
   const [conversion, setConversion] = useState<ConversionState | null>(null);
   const [retry, setRetry] = useState(0);
@@ -87,13 +87,24 @@ const DataTool = () => {
     toLangRef.current = toLang.language;
   }, [toLang.language]);
 
-  const isLargeSource = largeSourceFile !== null;
+  const sourceProfile = useMemo(
+    () =>
+      getSourceProfile(
+        streamedSourceFile?.size ?? debouncedValue.length,
+      ),
+    [debouncedValue.length, streamedSourceFile],
+  );
 
   const activeFromLang = useMemo(() => {
-    if (isLargeSource) return fromLang;
+    if (sourceProfile.streamOutput) return fromLang;
     if (!isAutoDetect || debouncedValue.length === 0) return fromLang;
     return detectFormat(debouncedValue);
-  }, [isAutoDetect, debouncedValue, fromLang, isLargeSource]);
+  }, [
+    isAutoDetect,
+    debouncedValue,
+    fromLang,
+    sourceProfile.streamOutput,
+  ]);
 
   /**
    * Every input, whether typed, pasted, or uploaded, becomes a File. Small
@@ -102,25 +113,26 @@ const DataTool = () => {
    * are the same in both cases.
    */
   const sourceFile = useMemo(() => {
-    if (isLargeSource) return largeSourceFile;
+    if (streamedSourceFile) return streamedSourceFile;
     if (debouncedValue.length === 0) return null;
     return new File([debouncedValue], `input.${activeFromLang.language}`, {
       type: "text/plain",
     });
   }, [
-    isLargeSource,
-    largeSourceFile,
+    streamedSourceFile,
     debouncedValue,
     activeFromLang.language,
   ]);
 
   const hasInput = sourceFile !== null || value.trim().length > 0;
-  const isPending = !isLargeSource && value !== debouncedValue;
+  const isPending = !sourceProfile.streamOutput && value !== debouncedValue;
 
   useEffect(() => {
-    if (isLargeSource || !isAutoDetect || debouncedValue.length === 0) return;
+    if (sourceProfile.streamOutput || !isAutoDetect || debouncedValue.length === 0) {
+      return;
+    }
     setFromLang(detectFormat(debouncedValue));
-  }, [isAutoDetect, debouncedValue, isLargeSource]);
+  }, [isAutoDetect, debouncedValue, sourceProfile.streamOutput]);
 
   useEffect(() => {
     const userSettings: UserSettings = {
@@ -194,14 +206,14 @@ const DataTool = () => {
       ...createStreamingJobState(),
       sourceFile: currentSource,
       from: currentFrom,
-      isLarge: isLargeSource,
+      profile: sourceProfile,
     });
 
     const start = async () => {
       let source: StreamingSource;
 
       try {
-        if (isLargeSource) {
+        if (sourceProfile.streamOutput) {
           source = { size: currentSource.size, file: currentSource };
         } else {
           const bytes = await currentSource.arrayBuffer();
@@ -281,7 +293,7 @@ const DataTool = () => {
                 outputFormat: outputMatches ? jobTo : null,
                 sourceFile: currentSource,
                 from: currentFrom,
-                isLarge: isLargeSource,
+                profile: sourceProfile,
                 streamingToDisk: result.streamingToDisk,
                 error: null,
               };
@@ -315,7 +327,7 @@ const DataTool = () => {
                   error: message.message,
                   sourceFile: currentSource,
                   from: currentFrom,
-                  isLarge: isLargeSource,
+                  profile: sourceProfile,
                 },
           );
         };
@@ -364,8 +376,8 @@ const DataTool = () => {
           from: currentFrom,
           to: jobTo,
           previewRows: PREVIEW_ROWS,
-          retainRows: !isLargeSource,
-          outputMode: isLargeSource ? "auto" : "memory",
+          retainRows: sourceProfile.retainRows,
+          outputMode: sourceProfile.streamOutput ? "auto" : "memory",
         };
 
         if (source.bytes) {
@@ -378,7 +390,7 @@ const DataTool = () => {
 
         // Small sources can still be converted on the main thread if the
         // browser blocks workers. Large sources must stay in a worker.
-        if (!isLargeSource && source.bytes) {
+        if (!sourceProfile.streamOutput && source.bytes) {
           try {
             const bytes = source.bytes;
             const sink = createMemorySink(MIME[jobTo]);
@@ -411,7 +423,7 @@ const DataTool = () => {
               outputFormat: outputMatches ? jobTo : null,
               sourceFile: currentSource,
               from: currentFrom,
-              isLarge: isLargeSource,
+              profile: sourceProfile,
               streamingToDisk: false,
               error: null,
             });
@@ -457,7 +469,8 @@ const DataTool = () => {
   }, [
     sourceFile,
     activeFromLang.language,
-    isLargeSource,
+    sourceProfile.retainRows,
+    sourceProfile.streamOutput,
     retry,
     disposeConversion,
   ]);
@@ -626,7 +639,7 @@ const DataTool = () => {
       };
 
       const request: StreamingJobRequest =
-        job.isLarge && job.sourceFile
+        job.profile.streamOutput && job.sourceFile
           ? {
               type: "convert",
               to,
@@ -651,7 +664,7 @@ const DataTool = () => {
   );
 
   useEffect(() => {
-    if (!job || job.status !== "done" || job.isLarge) return;
+    if (!job || job.status !== "done" || job.profile.streamOutput) return;
     if (job.output && job.outputFormat === toLang.language) return;
     if (conversion && conversion.to === toLang.language) return;
     void startConversion(false);
@@ -725,7 +738,7 @@ const DataTool = () => {
 
       // A very large paste is moved straight into the streaming path instead
       // of asking the textarea to render tens of megabytes of text.
-      if (nextValue.length > LARGE_SOURCE_THRESHOLD) {
+      if (getSourceProfile(nextValue.length).streamOutput) {
         const format = isAutoDetect
           ? detectFormat(nextValue).language
           : fromLang.language;
@@ -786,9 +799,9 @@ const DataTool = () => {
   const handleAutoDetectChange = useCallback(
     (enabled: boolean) => {
       setIsAutoDetect(enabled);
-      if (enabled && largeSourceFile) {
+      if (enabled && streamedSourceFile) {
         const selection = ++selectionRef.current;
-        void detectFileFormat(largeSourceFile)
+        void detectFileFormat(streamedSourceFile)
           .then((format) => {
             if (selection === selectionRef.current) {
               setFromLang(getSettings(format));
@@ -797,7 +810,7 @@ const DataTool = () => {
           .catch(() => undefined);
       }
     },
-    [largeSourceFile],
+    [streamedSourceFile],
   );
 
   const handleSelectSample = useCallback(
@@ -829,7 +842,7 @@ const DataTool = () => {
       setFileName(file.name);
       setValue("");
 
-      if (file.size > LARGE_SOURCE_THRESHOLD) {
+      if (getSourceProfile(file.size).streamOutput) {
         let format: SupportedLanguage =
           formatFromFileName(file.name) ?? SupportedLanguage.csv;
         try {
@@ -918,9 +931,9 @@ const DataTool = () => {
             onClear={handleClear}
             onFileSelected={handleFileSelected}
             fileName={fileName}
-            largeFile={
-              isLargeSource && largeSourceFile
-                ? { name: largeSourceFile.name, size: largeSourceFile.size }
+            fileCard={
+              sourceProfile.streamOutput && streamedSourceFile
+                ? { name: streamedSourceFile.name, size: streamedSourceFile.size }
                 : null
             }
           />
@@ -933,7 +946,7 @@ const DataTool = () => {
             job={job}
             conversion={conversion}
             activeOutput={activeOutput}
-            isLarge={isLargeSource}
+            streamOutput={sourceProfile.streamOutput}
             isPending={isPending}
             hasInput={hasInput}
             toLang={toLang}

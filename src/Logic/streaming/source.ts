@@ -11,6 +11,22 @@ export const LARGE_SOURCE_THRESHOLD = 8 * 1024 * 1024;
 /** Rows kept in memory for the live preview, regardless of file size. */
 export const PREVIEW_ROWS = 200;
 
+/**
+ * The only difference between a small and a large source is this profile. The
+ * parser, worker, and conversion pipeline are otherwise identical.
+ */
+export interface SourceProfile {
+  /** Keep every parsed row in memory (small sources). */
+  retainRows: boolean;
+  /** Stream the source/output to disk and defer conversion (large sources). */
+  streamOutput: boolean;
+}
+
+export const getSourceProfile = (size: number): SourceProfile => {
+  const streamOutput = size > LARGE_SOURCE_THRESHOLD;
+  return { retainRows: !streamOutput, streamOutput };
+};
+
 /** Only the head of a file is read to sniff its format. */
 const FORMAT_SNIFF_BYTES = 64 * 1024;
 

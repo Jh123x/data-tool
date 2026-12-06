@@ -15,7 +15,10 @@ a small and a large input is only a retention/destination policy:
 | Uploaded file over 8 MB | `File` handle; bytes stream from disk | First 200 rows / 8 MB | OPFS, downloaded from disk |
 
 Both policies run the same incremental CSV/TSV parser, the same JSON array
-splitter, the same header normalisation, and the same serialisers.
+splitter, the same header normalisation, and the same serialisers. The policy
+itself is a single `SourceProfile` (`retainRows`, `streamOutput`) computed in
+`src/Logic/streaming/source.ts` and stored on the job, so there is no separate
+large/small parser path to debug.
 
 ## Architecture
 

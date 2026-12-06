@@ -164,11 +164,11 @@ const readState = () =>
     const copy = buttons.find((button) => /^Copy (CSV|JSON|TSV)/i.test(button.textContent || ""));
     const textarea = query(".editor__input");
     return {
-      large: !!query(".editor__large"),
+      fileCard: !!query(".editor__file-card"),
       textareaLength: textarea ? textarea.value.length : 0,
       preview: !!query(".preview-table"),
       copyDisabled: copy ? copy.disabled : null,
-      fileName: query(".editor__large-copy strong")?.textContent ?? null,
+      fileName: query(".editor__file-card-copy strong")?.textContent ?? null,
       phase: query(".stream-progress__phase")?.textContent ?? null,
       percent: query(".stream-progress__percent")?.textContent ?? null,
       stats: query(".stream-progress__stats")?.innerText ?? null,
@@ -194,7 +194,7 @@ const waitUntilDone = async (start) => {
       lastLogAt = Date.now();
       console.log(
         `[e2e +${(elapsed / 1000).toFixed(1)}s] ` +
-          `large=${state.large} phase=${state.phase} percent=${state.percent} ` +
+          `fileCard=${state.fileCard} phase=${state.phase} percent=${state.percent} ` +
           `downloadDisabled=${state.downloadDisabled} ` +
           `maxGap=${state.heartbeat?.maxGap?.toFixed(0)}ms`,
       );

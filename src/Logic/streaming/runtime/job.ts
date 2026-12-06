@@ -5,6 +5,10 @@ import type {
   OutputDescriptor,
   PreviewSnapshot,
 } from "../core/types";
+import {
+  getSourceProfile,
+  type SourceProfile,
+} from "../source";
 
 export type StreamingJobStatus = "running" | "done" | "error" | "cancelled";
 
@@ -19,7 +23,7 @@ export interface StreamingJobState {
   /** Source retained so a later format change can convert without reparsing. */
   sourceFile: File | null;
   from: SupportedLanguage;
-  isLarge: boolean;
+  profile: SourceProfile;
   /** False when the browser buffered output in memory instead of OPFS. */
   streamingToDisk: boolean;
   error: string | null;
@@ -44,7 +48,7 @@ export const createStreamingJobState = (): StreamingJobState => ({
   outputFormat: null,
   sourceFile: null,
   from: SupportedLanguage.csv,
-  isLarge: false,
+  profile: getSourceProfile(0),
   streamingToDisk: true,
   error: null,
 });
