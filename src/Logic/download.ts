@@ -1,3 +1,51 @@
+import type { OutputDescriptor } from "./streaming/types";
+
+interface StorageLike {
+  getDirectory?: () => Promise<FileSystemDirectoryHandle>;
+}
+
+const getOpfsRoot = async (): Promise<FileSystemDirectoryHandle> => {
+  const storage = (navigator as unknown as { storage?: StorageLike }).storage;
+  if (!storage?.getDirectory) {
+    throw new Error("This browser cannot open the streamed output");
+  }
+  return storage.getDirectory();
+};
+
+export const removeOpfsFile = async (name: string): Promise<void> => {
+  try {
+    const root = await getOpfsRoot();
+    await root.removeEntry(name);
+  } catch {
+    // The file may already be gone.
+  }
+};
+
+const removeOpfsFileLater = (name: string): void => {
+  // The download manager has its own reference to the file, so removing the
+  // OPFS entry after a delay frees quota without interrupting the download.
+  window.setTimeout(() => {
+    void removeOpfsFile(name);
+  }, 10 * 60 * 1000);
+};
+
+const triggerDownload = (blob: Blob, fileName: string): void => {
+  const url = window.URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  // Keep the URL alive long enough for the download manager to start reading,
+  // which matters for multi-gigabyte file-backed blobs.
+  window.setTimeout(() => window.URL.revokeObjectURL(url), 5 * 60 * 1000);
+};
+
+export const downloadBlob = (blob: Blob, fileName: string): void => {
+  triggerDownload(blob, fileName);
+};
+
 export default function DownloadAsFile(
   fileType: string,
   fileName: string,
@@ -12,12 +60,32 @@ export default function DownloadAsFile(
   const blob = new Blob([fileContents], {
     type: mimeTypes[fileType] ?? "text/plain",
   });
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${fileName}.${fileType}`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.URL.revokeObjectURL(url);
+  triggerDownload(blob, `${fileName}.${fileType}`);
 }
+
+/**
+ * Hands an already-converted large output to the browser. OPFS files are
+ * file-backed Blobs, so the download streams from disk without the tab reading
+ * the output into JavaScript memory.
+ */
+export const downloadLargeOutput = async (
+  output: OutputDescriptor,
+): Promise<void> => {
+  const fileName = `data-tool-output.${output.extension}`;
+
+  if (output.kind === "blob" && output.blob) {
+    triggerDownload(output.blob, fileName);
+    return;
+  }
+
+  if (output.kind === "opfs" && output.name) {
+    const root = await getOpfsRoot();
+    const handle = await root.getFileHandle(output.name);
+    const file = await handle.getFile();
+    triggerDownload(file, fileName);
+    removeOpfsFileLater(output.name);
+    return;
+  }
+
+  throw new Error("The converted output is not available");
+};

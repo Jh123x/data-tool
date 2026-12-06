@@ -1,7 +1,58 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, test, expect, vi } from "vitest";
 import App from "./App";
+
+const stubLargeWorker = (posted: unknown[]) => {
+  class LargeWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onerror: ((event: ErrorEvent) => void) | null = null;
+    onmessageerror: (() => void) | null = null;
+
+    postMessage(message: unknown) {
+      posted.push(message);
+      const request = message as { type?: string };
+      if (request.type !== "start") return;
+
+      setTimeout(() => {
+        this.onmessage?.({
+          data: {
+            type: "preview",
+            preview: {
+              headers: ["name", "plan"],
+              rows: [{ name: "Amara", plan: "Pro" }],
+              rowCount: 1,
+              partial: false,
+            },
+          },
+        } as MessageEvent);
+
+        this.onmessage?.({
+          data: {
+            type: "done",
+            result: {
+              headers: ["name", "plan"],
+              rowCount: 1,
+              preview: [{ name: "Amara", plan: "Pro" }],
+              output: {
+                kind: "blob",
+                blob: new Blob(["name,plan\r\nAmara,Pro"]),
+                mime: "text/csv",
+                extension: "csv",
+                size: 22,
+              },
+              streamingToDisk: false,
+            },
+          },
+        } as MessageEvent);
+      }, 0);
+    }
+
+    terminate() {}
+  }
+
+  vi.stubGlobal("Worker", LargeWorker);
+};
 
 describe("App", () => {
   test("renders the friendly converter shell", () => {
@@ -76,6 +127,86 @@ describe("App", () => {
     expect(
       await screen.findByRole("button", { name: /Copy JSON/i }),
     ).toBeTruthy();
+  });
+
+  test("loads a small file through the file picker", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<App />);
+    const file = new File(["name,plan\nAmara,Pro\n"], "people.csv", {
+      type: "text/csv",
+    });
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+
+    await user.upload(input, file);
+
+    const textarea = (await screen.findByRole("textbox", {
+      name: /data input/i,
+    })) as HTMLTextAreaElement;
+    expect(textarea.value).toContain("Amara");
+    expect(await screen.findByText("Amara")).toBeTruthy();
+    expect(screen.getByText(/CSV detected/)).toBeTruthy();
+  });
+
+  test("streams a large file and exposes the download when the worker finishes", async () => {
+    const OriginalWorker = globalThis.Worker;
+    const posted: unknown[] = [];
+    stubLargeWorker(posted);
+
+    try {
+      const user = userEvent.setup();
+      const { container } = render(<App />);
+      const file = new File([new Uint8Array(9 * 1024 * 1024)], "big.csv", {
+        type: "text/csv",
+      });
+      const input = container.querySelector(
+        'input[type="file"]',
+      ) as HTMLInputElement;
+
+      await user.upload(input, file);
+
+      expect(await screen.findByText(/streaming mode/i)).toBeTruthy();
+      expect(await screen.findByText("Finished")).toBeTruthy();
+
+      const download = (await screen.findByRole("button", {
+        name: /Download CSV/i,
+      })) as HTMLButtonElement;
+      await waitFor(() => expect(download.disabled).toBe(false));
+
+      expect(posted[0]).toMatchObject({
+        type: "start",
+        from: "csv",
+        to: "csv",
+      });
+    } finally {
+      vi.stubGlobal("Worker", OriginalWorker);
+    }
+  });
+
+  test("moves a very large paste into streaming mode", async () => {
+    const OriginalWorker = globalThis.Worker;
+    const posted: unknown[] = [];
+    stubLargeWorker(posted);
+
+    try {
+      render(<App />);
+      const textarea = screen.getByRole("textbox", {
+        name: /data input/i,
+      }) as HTMLTextAreaElement;
+
+      fireEvent.change(textarea, {
+        target: {
+          value: `name,plan\nAmara,${"x".repeat(9 * 1024 * 1024)}`,
+        },
+      });
+
+      expect(await screen.findByText(/streaming mode/i)).toBeTruthy();
+      expect(await screen.findByText("Finished")).toBeTruthy();
+      expect(posted[0]).toMatchObject({ type: "start", from: "csv" });
+    } finally {
+      vi.stubGlobal("Worker", OriginalWorker);
+    }
   });
 
   test("falls back to main-thread parsing when workers are unavailable", async () => {

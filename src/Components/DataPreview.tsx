@@ -4,10 +4,18 @@ import type { Data, SupportedLanguage } from "./types";
 const DEFAULT_PAGE_SIZE = 5;
 const PAGE_SIZE_OPTIONS = [5, 10, 25] as const;
 const PREVIEW_COLUMNS = 6;
+const MAX_CELL_CHARS = 500;
+
+const truncateCell = (text: string): string =>
+  text.length > MAX_CELL_CHARS ? `${text.slice(0, MAX_CELL_CHARS)}…` : text;
 
 interface DataPreviewProps {
   data: Data;
   format: SupportedLanguage;
+  /** Total rows in the source when `data` is only a preview window. */
+  totalRows?: number;
+  /** Explicit columns, useful when a preview row lacks later JSON keys. */
+  columns?: readonly string[];
 }
 
 const formatHeader = (key: string): string =>
@@ -53,12 +61,12 @@ const pillTone = (value: string): string => {
 const stringifyValue = (value: unknown): string => {
   if (typeof value === "object" && value !== null) {
     try {
-      return JSON.stringify(value);
+      return truncateCell(JSON.stringify(value));
     } catch {
       return "[object]";
     }
   }
-  return String(value);
+  return truncateCell(String(value));
 };
 
 const renderValue = (value: unknown, column: string): ReactNode => {
@@ -84,11 +92,16 @@ const renderValue = (value: unknown, column: string): ReactNode => {
   return <span title={text.length > 32 ? text : undefined}>{text}</span>;
 };
 
-export const DataPreview = ({ data, format }: DataPreviewProps) => {
+export const DataPreview = ({
+  data,
+  format,
+  totalRows,
+  columns: columnsOverride,
+}: DataPreviewProps) => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
-  const columns = useMemo(() => {
+  const derivedColumns = useMemo(() => {
     const seen = new Set<string>();
     for (const row of data.slice(0, 50)) {
       for (const key of Object.keys(row)) seen.add(key);
@@ -96,6 +109,8 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
     return Array.from(seen);
   }, [data]);
 
+  const columns = columnsOverride ?? derivedColumns;
+  const rowCount = totalRows ?? data.length;
   const visibleColumns = columns.slice(0, PREVIEW_COLUMNS);
   const hiddenColumns = columns.length - visibleColumns.length;
   const totalPages = Math.max(1, Math.ceil(data.length / pageSize));
@@ -105,6 +120,7 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
   const firstRow = data.length === 0 ? 0 : startIndex + 1;
   const lastRow = Math.min(startIndex + pageSize, data.length);
   const showPager = data.length > DEFAULT_PAGE_SIZE;
+  const isPreviewWindow = rowCount > data.length;
 
   useEffect(() => {
     setPage(1);
@@ -180,7 +196,7 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
                         .join(" ")}
                       title={
                         typeof row[column] === "string"
-                          ? row[column]
+                          ? truncateCell(row[column] as string)
                           : undefined
                       }
                     >
@@ -197,10 +213,13 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
       <div className="preview__foot">
         <span>
           Showing <b>{firstRow.toLocaleString()}–{lastRow.toLocaleString()}</b>{" "}
-          of <b>{data.length.toLocaleString()}</b> rows ·{" "}
+          of <b>{rowCount.toLocaleString()}</b> rows ·{" "}
           {columns.length.toLocaleString()}{" "}
           {columns.length === 1 ? "column" : "columns"}
           {hiddenColumns > 0 ? ` · +${hiddenColumns} more` : ""}
+          {isPreviewWindow
+            ? ` · previewing first ${data.length.toLocaleString()}`
+            : ""}
         </span>
         <span>{format.toUpperCase()} · UTF-8</span>
         {columns.length > 4 && (
@@ -250,6 +269,7 @@ export const DataPreview = ({ data, format }: DataPreviewProps) => {
             </button>
             <span className="pager__status" aria-live="polite">
               Page <b>{currentPage}</b> of {totalPages}
+              {isPreviewWindow ? " (preview)" : ""}
             </span>
             <button
               type="button"
