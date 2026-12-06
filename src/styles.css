@@ -795,21 +795,6 @@ a {
   margin-left: auto;
 }
 
-.auto-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #8a7a69;
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.auto-toggle .ant-switch {
-  height: 16px;
-  min-width: 28px;
-  line-height: 16px;
-}
-
 .text-button {
   padding: 4px 6px;
   border: 0;

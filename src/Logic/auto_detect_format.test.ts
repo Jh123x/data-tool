@@ -23,4 +23,7 @@ describe("auto detect format", () => {
     const result = detectFormat("1\t2\t3\n1\t2\t2\t3");
     expect(result).toEqual(TsvType);
   });
+  test("does not treat a tab inside a quoted CSV field as a TSV delimiter", () => {
+    expect(detectFormat('a,b\n"x\ty",z')).toEqual(CsvType);
+  });
 });

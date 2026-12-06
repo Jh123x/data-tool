@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { Switch } from "antd";
+import { Switch, Tooltip } from "antd";
 import type { Settings } from "../Logic/types";
 import type { SupportedLanguage } from "./types";
 import { formatBytes } from "../Logic/streaming/core/bytes";
@@ -137,15 +137,15 @@ export const InputPanel = ({
               value={fromLang.language}
               onChange={onFormatChange}
             />
-            <label className="auto-toggle">
+            <Tooltip title="Auto-detect input format">
               <Switch
-                size="small"
                 checked={isAutoDetect}
                 onChange={onAutoDetectChange}
+                checkedChildren="Auto"
+                unCheckedChildren="Manual"
                 aria-label="Auto-detect input format"
               />
-              <span>Auto-detect</span>
-            </label>
+            </Tooltip>
             <button
               type="button"
               className="text-button text-button--muted"
