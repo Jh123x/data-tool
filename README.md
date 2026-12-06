@@ -33,10 +33,13 @@ npm run dev     # start Vite
 npm test        # run the test suite
 npm run build   # production build
 npm run bench:large  # 1 GB streaming benchmark (BENCH_SIZE_MB / BENCH_FORMAT)
+npm run eval:optimizations  # gated optimization study (200 MB fixtures)
 ```
 
 See [docs/performance.md](./docs/performance.md) for the unified streaming and
-SIMD architecture, measured results, and reproduction steps.
+SIMD architecture, measured results, and reproduction steps. See
+[docs/optimization-evaluation.md](./docs/optimization-evaluation.md) for the
+byte-level / parallel / direct-save / profiling evaluation.
 
 The UI is built with React and Ant Design. Conversion runs in Web Workers using the shared streaming pipeline in `src/Logic/streaming/`, including the SIMD scanner and the JavaScript fallback.
 

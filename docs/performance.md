@@ -165,6 +165,15 @@ The script uploads through the real file input, polls the UI, verifies OPFS and
 the downloaded file for the large path, samples JS heap, and measures
 main-thread heartbeat gaps. It also writes a screenshot to the OS temp folder.
 
+## Further optimization evaluation
+
+A measured evaluation of byte-level parsing, parallel JSON, direct-to-disk save,
+and stage profiling is in
+[optimization-evaluation.md](./optimization-evaluation.md). The short version:
+CPU parse/serialise is the remaining bottleneck; byte-level CSV and parallel
+JSON are the two options with meaningful upside, while direct save is a UX
+feature rather than a throughput win.
+
 ## Notes and limits
 
 - Large outputs are downloaded, not copied, so the browser never puts a
