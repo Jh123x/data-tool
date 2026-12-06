@@ -40,7 +40,8 @@
     "preview": "vite preview",
     "test": "vitest",
     "video": "node ./video/render.mjs",
-    "bench:large": "BENCH_LARGE=1 vitest run src/Logic/streaming/benchmarks/streaming.bench.test.ts"
+    "bench:large": "BENCH_LARGE=1 vitest run src/Logic/streaming/benchmarks/streaming.bench.test.ts",
+    "eval:optimizations": "EVAL_OPTIMIZATIONS=1 vitest run src/Logic/streaming/benchmarks/optimization-eval.test.ts"
   },
   "eslintConfig": {
     "extends": [
