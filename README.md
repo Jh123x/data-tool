@@ -15,6 +15,8 @@ A friendly, private converter for JSON, CSV, and TSV. Paste or drop your data, w
   WebAssembly SIMD structural scanner with a JavaScript fallback
 - Large-file mode: files over 8 MB keep a bounded preview and stream output to
   disk, so 1 GB+ inputs never become one giant string or a full in-memory row set
+- Changing the output format keeps the preview without reparsing: small inputs
+  re-serialise retained rows, large inputs convert from disk when you download
 - Three sample datasets to try without your own data
 - Three 15-second Remotion walkthroughs in the documentation section
 - Runs entirely in your browser — no uploads, no account

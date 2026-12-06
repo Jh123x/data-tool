@@ -51,7 +51,14 @@ src/Worker/streaming.ts
    makes a second pass because CSV headers are the union of keys across all
    objects. Small output uses a memory sink; large output streams to OPFS in
    4 MB batches.
-6. **Download**: small output uses the formatted string; large output hands a
+6. **Change output format**: parsing and preview are independent of the chosen
+   output. Changing the format only updates the requested download type and
+   invalidates the previous output file. Small sources re-serialise the rows
+   already retained in memory; large sources keep the same preview and start
+   conversion when the user clicks Download. For JSON input, the header pass is
+   skipped on download because the headers were already discovered during the
+   preview parse. Output validation runs before the download is offered.
+7. **Download**: small output uses the formatted string; large output hands a
    file-backed Blob to the browser, so the result never enters page memory.
 
 ## SIMD details

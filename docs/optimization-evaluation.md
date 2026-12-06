@@ -108,9 +108,12 @@ The constraint is correct: **validate before the user downloads**. That means
 the complete output has to exist somewhere first; today that is the OPFS file.
 
 **Performance conclusion:** direct save after the click is **not a meaningful
-performance optimization**. The current download already hands a file-backed
-Blob to the browser; it streams from OPFS to the download manager without
-entering JS memory. `showSaveFilePicker()` + `createWritable()` would still
+performance optimization**. The app now keeps parse and output separate: format
+changes retain the preview and do not re-read the input; large conversions start
+on Download. Validation still happens before download, so the complete output
+must exist first. The current download already hands a file-backed Blob to the
+browser; it streams from OPFS to the download manager without entering JS
+memory. `showSaveFilePicker()` + `createWritable()` would still
 read OPFS and write the destination, so the I/O volume is the same. It cannot
 remove the OPFS write, because validation happens before download. At best it
 removes the blob-URL/download-manager layer.
