@@ -144,6 +144,66 @@ const teamRows = [
   },
 ];
 
+const invoiceColumns: TableColumn[] = [
+  { key: "invoice", label: "INVOICE", width: "14%", kind: "id" },
+  { key: "customer", label: "CUSTOMER", width: "23%", kind: "name" },
+  { key: "issued", label: "ISSUED", width: "14%", kind: "text" },
+  { key: "due", label: "DUE", width: "14%", kind: "text" },
+  { key: "amount", label: "AMOUNT", width: "16%", kind: "number" },
+  { key: "status", label: "STATUS", width: "19%", kind: "pill" },
+];
+
+const invoiceRows = [
+  {
+    invoice: "INV-2041",
+    customer: "Northwind Labs",
+    issued: "2026-11-02",
+    due: "2026-11-16",
+    amount: 2400,
+    status: "Paid",
+  },
+  {
+    invoice: "INV-2042",
+    customer: "Paperplane",
+    issued: "2026-11-04",
+    due: "2026-11-18",
+    amount: 890,
+    status: "Pending",
+  },
+  {
+    invoice: "INV-2043",
+    customer: "Mono Studio",
+    issued: "2026-11-08",
+    due: "2026-11-22",
+    amount: 1750,
+    status: "Paid",
+  },
+  {
+    invoice: "INV-2044",
+    customer: "Fable & Co",
+    issued: "2026-11-10",
+    due: "2026-11-24",
+    amount: 320,
+    status: "Overdue",
+  },
+  {
+    invoice: "INV-2045",
+    customer: "Studio Pi",
+    issued: "2026-11-12",
+    due: "2026-11-26",
+    amount: 1200,
+    status: "Pending",
+  },
+  {
+    invoice: "INV-2046",
+    customer: "Fieldnotes",
+    issued: "2026-11-15",
+    due: "2026-11-29",
+    amount: 640,
+    status: "Draft",
+  },
+];
+
 const customerJsonLines = [
   "[",
   "  {",
@@ -208,8 +268,9 @@ const teamTsvLines = [
 
 const captions = (
   target: string,
-  resultDetail: string,
+  previewDetail: string,
   action: string,
+  outputDetail = `Switch to ${target}. The preview stays put.`,
 ): FlowCaption[] => [
   {
     from: 0,
@@ -220,14 +281,14 @@ const captions = (
   {
     from: 75,
     to: 145,
-    title: "Choose your output",
-    detail: `Switch the result to ${target}.`,
+    title: "Check the live preview",
+    detail: previewDetail,
   },
   {
     from: 145,
     to: 235,
-    title: "Preview the result",
-    detail: resultDetail,
+    title: "Choose your output",
+    detail: outputDetail,
   },
   {
     from: 235,
@@ -270,7 +331,7 @@ export const FLOWS: FlowConfig[] = [
     successLabel: "Copied",
     toastTitle: "Copied as CSV",
     toastDetail: "The table is on your clipboard.",
-    captions: captions("CSV", "The table updates as you type.", "Copy the result"),
+    captions: captions("CSV", "Rows and columns update as you type.", "Copy the result"),
   },
   {
     id: "csv-to-json",
@@ -284,6 +345,8 @@ export const FLOWS: FlowConfig[] = [
     outputView: "json",
     inputLines: invoicesCsvLines,
     jsonLines: invoicesJsonLines,
+    columns: invoiceColumns,
+    rows: invoiceRows,
     totalRows: 6,
     totalColumns: 6,
     action: "copy",
@@ -291,7 +354,12 @@ export const FLOWS: FlowConfig[] = [
     successLabel: "Copied",
     toastTitle: "Copied as JSON",
     toastDetail: "Formatted JSON is on your clipboard.",
-    captions: captions("JSON", "Formatted JSON, ready to paste.", "Copy the result"),
+    captions: captions(
+      "JSON",
+      "The table is ready to inspect.",
+      "Copy the result",
+      "Switch to JSON and open Formatted view.",
+    ),
   },
   {
     id: "tsv-to-csv",

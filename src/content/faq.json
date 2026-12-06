@@ -61,6 +61,6 @@
   {
     "slug": "large-files",
     "question": "Does Data Tool work with large files?",
-    "answer": "The preview shows the first five rows, while Copy and Download use the full converted data. Very large files may take longer because everything runs locally in your browser."
+    "answer": "Every input uses the same streaming parser. Files over 8 MB bypass the editor, keep a bounded preview, and write the converted output to disk; smaller inputs keep every row in memory. A WebAssembly SIMD scanner accelerates CSV, TSV, and JSON structural scanning, with a JavaScript fallback when SIMD is unavailable."
   }
 ]

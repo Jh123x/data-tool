@@ -367,7 +367,15 @@ const pagerButtonStyle: React.CSSProperties = {
   lineHeight: 1,
 };
 
-const ResultTable = ({ flow, frame }: { flow: FlowConfig; frame: number }) => {
+const ResultTable = ({
+  flow,
+  frame,
+  outputFormat = flow.outputFormat,
+}: {
+  flow: FlowConfig;
+  frame: number;
+  outputFormat?: FlowConfig["outputFormat"];
+}) => {
   if (!flow.columns || !flow.rows) return null;
   const grid = flow.columns.map((column) => column.width).join(" ");
 
@@ -407,6 +415,7 @@ const ResultTable = ({ flow, frame }: { flow: FlowConfig; frame: number }) => {
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
               textAlign: column.kind === "number" ? "right" : "left",
+              paddingRight: 6,
             }}
           >
             {column.label}
@@ -417,7 +426,7 @@ const ResultTable = ({ flow, frame }: { flow: FlowConfig; frame: number }) => {
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
         {flow.rows.map((row, rowIndex) => {
           const enter = spring({
-            frame: Math.max(0, frame - 168 - rowIndex * 5),
+            frame: Math.max(0, frame - 88 - rowIndex * 5),
             fps: 30,
             config: { damping: 200, stiffness: 120 },
           });
@@ -506,7 +515,7 @@ const ResultTable = ({ flow, frame }: { flow: FlowConfig; frame: number }) => {
           <b style={{ color: "#6b5c4d" }}>{flow.totalRows}</b> rows ·{" "}
           {flow.totalColumns} columns
         </span>
-        <span>{flow.outputFormat.toUpperCase()} · UTF-8</span>
+        <span>{outputFormat.toUpperCase()} · UTF-8</span>
       </div>
       <div
         style={{
@@ -929,6 +938,40 @@ const Toast = ({ flow, frame }: { flow: FlowConfig; frame: number }) => {
   );
 };
 
+const AutoToggle = () => (
+  <span
+    style={{
+      position: "relative",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      width: 73,
+      height: 22,
+      borderRadius: 999,
+      background: COLORS.coral,
+      color: COLORS.white,
+      fontSize: 10,
+      fontWeight: 700,
+      letterSpacing: "0.01em",
+      boxShadow: "inset 0 -1px 0 rgba(0,0,0,0.12)",
+    }}
+  >
+    Auto
+    <span
+      style={{
+        position: "absolute",
+        top: 2,
+        right: 2,
+        width: 18,
+        height: 18,
+        borderRadius: "50%",
+        background: COLORS.white,
+        boxShadow: "0 1px 2px rgba(37,31,25,0.28)",
+      }}
+    />
+  </span>
+);
+
 export const FlowVideo = ({ flow }: { flow: FlowConfig }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -942,6 +985,7 @@ export const FlowVideo = ({ flow }: { flow: FlowConfig }) => {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
+  const previewActive = frame >= 96;
   const resultActive = frame >= SWITCH_FRAME;
   const actionDone = frame >= CLICK_FRAME + 5;
   const outro = interpolate(frame, [OUTRO_FRAME, 450], [0, 1], {
@@ -1237,38 +1281,7 @@ export const FlowVideo = ({ flow }: { flow: FlowConfig }) => {
                       />
                     ))}
                   </div>
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      color: "#8a7a69",
-                      fontSize: 10.5,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 28,
-                        height: 16,
-                        borderRadius: 999,
-                        background: COLORS.coral,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "flex-end",
-                        padding: 2,
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 12,
-                          height: 12,
-                          borderRadius: "50%",
-                          background: COLORS.white,
-                        }}
-                      />
-                    </span>
-                    Auto-detect
-                  </span>
+                  <AutoToggle />
                 </div>
               </div>
 
@@ -1358,11 +1371,15 @@ export const FlowVideo = ({ flow }: { flow: FlowConfig }) => {
             </div>
 
             <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-              {resultActive ? (
-                flow.outputView === "json" ? (
+              {previewActive ? (
+                flow.outputView === "json" && resultActive ? (
                   <JsonResult flow={flow} frame={frame} />
                 ) : (
-                  <ResultTable flow={flow} frame={frame} />
+                  <ResultTable
+                    flow={flow}
+                    frame={frame}
+                    outputFormat={outputActive}
+                  />
                 )
               ) : (
                 <OutputPlaceholder flow={flow} />

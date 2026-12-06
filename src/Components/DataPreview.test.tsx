@@ -90,6 +90,17 @@ describe("DataPreview", () => {
     expect(screen.getByText(/Page/).textContent).toContain("1");
   });
 
+  test("truncates enormous cell values", () => {
+    const long = "x".repeat(2_000);
+    const { container } = render(
+      <DataPreview data={[{ name: long }]} format={SupportedLanguage.csv} />,
+    );
+
+    const cell = container.querySelector(".preview-table td");
+    expect(cell?.textContent).toHaveLength(501);
+    expect(cell?.textContent?.endsWith("…")).toBe(true);
+  });
+
   test("limits the preview to five rows", () => {
     const longRows = Array.from({ length: 8 }, (_, index) => ({
       id: `CUS-${index}`,

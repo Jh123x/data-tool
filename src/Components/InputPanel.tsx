@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { Switch } from "antd";
+import { Switch, Tooltip } from "antd";
 import type { Settings } from "../Logic/types";
 import type { SupportedLanguage } from "./types";
+import { formatBytes } from "../Logic/streaming/core/bytes";
 import { FormatPicker } from "./FormatPicker";
 import {
   CheckIcon,
@@ -10,7 +11,6 @@ import {
 } from "./Icons";
 
 const MAX_GUTTER_LINES = 500;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 interface InputPanelProps {
   value: string;
@@ -20,9 +20,9 @@ interface InputPanelProps {
   isAutoDetect: boolean;
   onAutoDetectChange: (enabled: boolean) => void;
   onClear: () => void;
-  onFileLoaded: (text: string, fileName: string) => void;
-  onNotifyError: (message: string) => void;
+  onFileSelected: (file: File) => void;
   fileName?: string | null;
+  fileCard?: { name: string; size: number } | null;
 }
 
 export const InputPanel = ({
@@ -33,15 +33,16 @@ export const InputPanel = ({
   isAutoDetect,
   onAutoDetectChange,
   onClear,
-  onFileLoaded,
-  onNotifyError,
+  onFileSelected,
   fileName,
+  fileCard,
 }: InputPanelProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [isDragging, setIsDragging] = useState(false);
+  const hasFileCard = fileCard != null;
 
   const lineCount = useMemo(() => {
     if (value.length === 0) return 1;
@@ -52,34 +53,21 @@ export const InputPanel = ({
     return count;
   }, [value]);
 
-  const showGutter = lineCount <= MAX_GUTTER_LINES;
-  const displayName = fileName ?? `input.${fromLang.language}`;
+  const showGutter = !hasFileCard && lineCount <= MAX_GUTTER_LINES;
+  const displayName = fileName ?? fileCard?.name ?? `input.${fromLang.language}`;
 
   const handleScroll = () => {
     if (!textareaRef.current || !gutterRef.current) return;
     gutterRef.current.scrollTop = textareaRef.current.scrollTop;
   };
 
-  const acceptFile = async (file?: File) => {
+  const acceptFile = (file?: File) => {
     if (!file) return;
-    if (file.size > MAX_FILE_BYTES) {
-      onNotifyError("That file is larger than 10 MB. Try a smaller export.");
-      return;
-    }
-    try {
-      const text = await file.text();
-      if (text.trim().length === 0) {
-        onNotifyError("That file looks empty. Try another one.");
-        return;
-      }
-      onFileLoaded(text, file.name);
-    } catch {
-      onNotifyError("We couldn't read that file. Try pasting the contents instead.");
-    }
+    onFileSelected(file);
   };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    void acceptFile(event.target.files?.[0]);
+    acceptFile(event.target.files?.[0]);
     event.target.value = "";
   };
 
@@ -87,7 +75,7 @@ export const InputPanel = ({
     event.preventDefault();
     dragDepth.current = 0;
     setIsDragging(false);
-    void acceptFile(event.dataTransfer.files?.[0]);
+    acceptFile(event.dataTransfer.files?.[0]);
   };
 
   const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -112,7 +100,7 @@ export const InputPanel = ({
           Paste your data
         </h2>
         <div className="pane-head__meta">
-          {value.length > 0 ? (
+          {value.length > 0 || hasFileCard ? (
             <span
               className={`status-badge${isAutoDetect ? " status-badge--mint" : " status-badge--neutral"}`}
             >
@@ -149,15 +137,15 @@ export const InputPanel = ({
               value={fromLang.language}
               onChange={onFormatChange}
             />
-            <label className="auto-toggle">
+            <Tooltip title="Auto-detect input format">
               <Switch
-                size="small"
                 checked={isAutoDetect}
                 onChange={onAutoDetectChange}
+                checkedChildren="Auto"
+                unCheckedChildren="Manual"
                 aria-label="Auto-detect input format"
               />
-              <span>Auto-detect</span>
-            </label>
+            </Tooltip>
             <button
               type="button"
               className="text-button text-button--muted"
@@ -165,7 +153,7 @@ export const InputPanel = ({
                 onClear();
                 textareaRef.current?.focus();
               }}
-              disabled={value.length === 0}
+              disabled={value.length === 0 && !hasFileCard}
             >
               Clear
             </button>
@@ -173,31 +161,51 @@ export const InputPanel = ({
         </div>
 
         <div className={`editor__body${showGutter ? "" : " editor__body--no-gutter"}`}>
-          {showGutter && (
-            <div className="editor__gutter" ref={gutterRef} aria-hidden="true">
-              {Array.from({ length: lineCount }, (_, index) => (
-                <span key={index}>{index + 1}</span>
-              ))}
+          {hasFileCard ? (
+            <div className="editor__file-card">
+              <div className="editor__file-card-icon" aria-hidden="true">
+                <FileIcon width={26} height={26} />
+              </div>
+              <div className="editor__file-card-copy">
+                <strong>{fileCard.name}</strong>
+                <span>
+                  {formatBytes(fileCard.size)} · streaming mode
+                </span>
+                <p>
+                  Processed in chunks by a worker, so the whole file never has
+                  to fit in memory. The table shows a bounded preview.
+                </p>
+              </div>
             </div>
+          ) : (
+            <>
+              {showGutter && (
+                <div className="editor__gutter" ref={gutterRef} aria-hidden="true">
+                  {Array.from({ length: lineCount }, (_, index) => (
+                    <span key={index}>{index + 1}</span>
+                  ))}
+                </div>
+              )}
+              <textarea
+                ref={textareaRef}
+                className="editor__input"
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                onScroll={handleScroll}
+                placeholder={"Paste JSON, CSV, or TSV here…\n\nOr drop a file anywhere in this box."}
+                aria-label="Data input"
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                wrap="off"
+              />
+            </>
           )}
-          <textarea
-            ref={textareaRef}
-            className="editor__input"
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onScroll={handleScroll}
-            placeholder={"Paste JSON, CSV, or TSV here…\n\nOr drop a file anywhere in this box."}
-            aria-label="Data input"
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            wrap="off"
-          />
           {isDragging && (
             <div className="editor__drop">
               <UploadIcon width={22} height={22} />
               <strong>Drop to load your file</strong>
-              <span>JSON, CSV, or TSV · up to 10 MB</span>
+              <span>JSON, CSV, or TSV · any size</span>
             </div>
           )}
         </div>
@@ -212,8 +220,16 @@ export const InputPanel = ({
             Upload a file
           </button>
           <span className="editor__stats">
-            {lineCount.toLocaleString()} {lineCount === 1 ? "line" : "lines"} ·{" "}
-            {value.length.toLocaleString()} chars
+            {hasFileCard && fileCard ? (
+              <>
+                {formatBytes(fileCard.size)} · streaming
+              </>
+            ) : (
+              <>
+                {lineCount.toLocaleString()} {lineCount === 1 ? "line" : "lines"} ·{" "}
+                {value.length.toLocaleString()} chars
+              </>
+            )}
           </span>
         </div>
 

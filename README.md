@@ -11,6 +11,12 @@ A friendly, private converter for JSON, CSV, and TSV. Paste or drop your data, w
 - Live table preview with pagination, page sizes, and row/column counts
 - Copy or download the converted output in one click
 - Formatted, syntax-highlighted view of the result
+- One streaming parser for typed, pasted, and uploaded data, accelerated by a
+  WebAssembly SIMD structural scanner with a JavaScript fallback
+- Large-file mode: files over 8 MB keep a bounded preview and stream output to
+  disk, so 1 GB+ inputs never become one giant string or a full in-memory row set
+- Changing the output format keeps the preview without reparsing: small inputs
+  re-serialise retained rows, large inputs convert from disk when you download
 - Three sample datasets to try without your own data
 - Three 15-second Remotion walkthroughs in the documentation section
 - Runs entirely in your browser — no uploads, no account
@@ -28,9 +34,16 @@ npm install
 npm run dev     # start Vite
 npm test        # run the test suite
 npm run build   # production build
+npm run bench:large  # 1 GB streaming benchmark (BENCH_SIZE_MB / BENCH_FORMAT)
+npm run eval:optimizations  # gated optimization study (200 MB fixtures)
 ```
 
-The UI is built with React and Ant Design. Conversion runs in Web Workers, and formatting logic lives in `src/Logic/`.
+See [docs/performance.md](./docs/performance.md) for the unified streaming and
+SIMD architecture, measured results, and reproduction steps. See
+[docs/optimization-evaluation.md](./docs/optimization-evaluation.md) for the
+byte-level / parallel / direct-save / profiling evaluation.
+
+The UI is built with React and Ant Design. Conversion runs in Web Workers using the shared streaming pipeline in `src/Logic/streaming/`, including the SIMD scanner and the JavaScript fallback.
 
 ## Video documentation
 

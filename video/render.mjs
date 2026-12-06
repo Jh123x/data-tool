@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { updateVideoManifest } from "../scripts/video-manifest.js";
 
 const FLOW_IDS = ["json-to-csv", "csv-to-json", "tsv-to-csv"];
 
@@ -53,4 +54,6 @@ for (const flowId of FLOW_IDS) {
   console.log(`✅ ${flowId}.mp4 + poster`);
 }
 
+updateVideoManifest();
 console.log("✅ All flow videos rendered");
+console.log("✅ video/manifest.json updated (video section)");

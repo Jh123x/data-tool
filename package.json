@@ -39,7 +39,12 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest",
-    "video": "node ./video/render.mjs"
+    "video": "node ./video/render.mjs",
+    "assets:check": "node ./scripts/video-manifest.js check",
+    "manifest:main-screenshot": "node ./scripts/video-manifest.js main-screenshot",
+    "manifest:video-guides": "node ./scripts/video-manifest.js video-guides-screenshot",
+    "bench:large": "BENCH_LARGE=1 vitest run src/Logic/streaming/benchmarks/streaming.bench.test.ts",
+    "eval:optimizations": "EVAL_OPTIMIZATIONS=1 vitest run src/Logic/streaming/benchmarks/optimization-eval.test.ts"
   },
   "eslintConfig": {
     "extends": [
