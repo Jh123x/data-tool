@@ -11,6 +11,9 @@ A friendly, private converter for JSON, CSV, and TSV. Paste or drop your data, w
 - Live table preview with pagination, page sizes, and row/column counts
 - Copy or download the converted output in one click
 - Formatted, syntax-highlighted view of the result
+- Streaming large-file mode: files over 8 MB are parsed and converted in a
+  Web Worker, with a bounded preview and output written to disk, so 1 GB+
+  inputs never become one giant string or a full in-memory row set
 - Three sample datasets to try without your own data
 - Three 15-second Remotion walkthroughs in the documentation section
 - Runs entirely in your browser — no uploads, no account
@@ -28,7 +31,11 @@ npm install
 npm run dev     # start Vite
 npm test        # run the test suite
 npm run build   # production build
+npm run bench:large  # 1 GB streaming benchmark (BENCH_SIZE_MB / BENCH_FORMAT)
 ```
+
+See [docs/performance.md](./docs/performance.md) for the large-file architecture
+and measured results.
 
 The UI is built with React and Ant Design. Conversion runs in Web Workers, and formatting logic lives in `src/Logic/`.
 

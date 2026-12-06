@@ -61,6 +61,6 @@
   {
     "slug": "large-files",
     "question": "Does Data Tool work with large files?",
-    "answer": "The preview shows the first five rows, while Copy and Download use the full converted data. Very large files may take longer because everything runs locally in your browser."
+    "answer": "Files over 8 MB bypass the editor and stream through a Web Worker in chunks. The page keeps a bounded preview (first 200 rows) and writes the converted output to disk before download, so multi-gigabyte JSON, CSV, and TSV files convert locally without loading the whole file into memory."
   }
 ]

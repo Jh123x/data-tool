@@ -39,7 +39,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest",
-    "video": "node ./video/render.mjs"
+    "video": "node ./video/render.mjs",
+    "bench:large": "BENCH_LARGE=1 vitest run src/Logic/streaming/large.bench.test.ts"
   },
   "eslintConfig": {
     "extends": [
