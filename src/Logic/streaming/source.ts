@@ -1,11 +1,15 @@
-import type { SupportedLanguage } from "../Components/types";
-import { detectFormat } from "./auto_detect_format";
+import type { SupportedLanguage } from "../../Components/types";
+import { detectFormat } from "../auto_detect_format";
 
-/** Files above this size bypass the text editor and use the streaming worker. */
-export const LARGE_FILE_THRESHOLD = 8 * 1024 * 1024;
+/**
+ * Files above this size bypass the text editor, keep a bounded preview, and
+ * stream their converted output to disk. Smaller inputs use the same parser
+ * but retain every row in memory.
+ */
+export const LARGE_SOURCE_THRESHOLD = 8 * 1024 * 1024;
 
 /** Rows kept in memory for the live preview, regardless of file size. */
-export const LARGE_FILE_PREVIEW_ROWS = 200;
+export const PREVIEW_ROWS = 200;
 
 /** Only the head of a file is read to sniff its format. */
 const FORMAT_SNIFF_BYTES = 64 * 1024;

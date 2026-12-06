@@ -34,12 +34,14 @@ const stubLargeWorker = (posted: unknown[]) => {
               headers: ["name", "plan"],
               rowCount: 1,
               preview: [{ name: "Amara", plan: "Pro" }],
+              rows: [{ name: "Amara", plan: "Pro" }],
               output: {
                 kind: "blob",
                 blob: new Blob(["name,plan\r\nAmara,Pro"]),
                 mime: "text/csv",
                 extension: "csv",
                 size: 22,
+                text: "name,plan\r\nAmara,Pro",
               },
               streamingToDisk: false,
             },
@@ -144,7 +146,7 @@ describe("App", () => {
     const textarea = (await screen.findByRole("textbox", {
       name: /data input/i,
     })) as HTMLTextAreaElement;
-    expect(textarea.value).toContain("Amara");
+    await waitFor(() => expect(textarea.value).toContain("Amara"));
     expect(await screen.findByText("Amara")).toBeTruthy();
     expect(screen.getByText(/CSV detected/)).toBeTruthy();
   });
@@ -178,7 +180,54 @@ describe("App", () => {
         type: "start",
         from: "csv",
         to: "csv",
+        retainRows: false,
+        outputMode: "auto",
+        source: { size: file.size },
       });
+      expect(
+        (posted[0] as { source?: { file?: File; bytes?: ArrayBuffer } }).source
+          ?.file,
+      ).toBeDefined();
+    } finally {
+      vi.stubGlobal("Worker", OriginalWorker);
+    }
+  });
+
+  test("routes small files through the same worker with retained rows", async () => {
+    const OriginalWorker = globalThis.Worker;
+    const posted: unknown[] = [];
+    stubLargeWorker(posted);
+
+    try {
+      const user = userEvent.setup();
+      const { container } = render(<App />);
+      const file = new File(["name,plan\nAmara,Pro\n"], "people.csv", {
+        type: "text/csv",
+      });
+      const input = container.querySelector(
+        'input[type="file"]',
+      ) as HTMLInputElement;
+
+      await user.upload(input, file);
+      expect(await screen.findByText("Amara")).toBeTruthy();
+
+      const copy = (await screen.findByRole("button", {
+        name: /Copy CSV/i,
+      })) as HTMLButtonElement;
+      await waitFor(() => expect(copy.disabled).toBe(false));
+
+      const request = posted[0] as {
+        retainRows?: boolean;
+        outputMode?: string;
+        source?: { bytes?: ArrayBuffer; file?: File };
+      };
+      expect(request).toMatchObject({
+        type: "start",
+        retainRows: true,
+        outputMode: "memory",
+      });
+      expect(request.source?.bytes).toBeInstanceOf(ArrayBuffer);
+      expect(request.source?.file).toBeUndefined();
     } finally {
       vi.stubGlobal("Worker", OriginalWorker);
     }
@@ -203,7 +252,12 @@ describe("App", () => {
 
       expect(await screen.findByText(/streaming mode/i)).toBeTruthy();
       expect(await screen.findByText("Finished")).toBeTruthy();
-      expect(posted[0]).toMatchObject({ type: "start", from: "csv" });
+      expect(posted[0]).toMatchObject({
+        type: "start",
+        from: "csv",
+        retainRows: false,
+        outputMode: "auto",
+      });
     } finally {
       vi.stubGlobal("Worker", OriginalWorker);
     }

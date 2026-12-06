@@ -1,4 +1,4 @@
-import type { OutputDescriptor } from "./streaming/types";
+import type { OutputDescriptor } from "./streaming/core/types";
 
 interface StorageLike {
   getDirectory?: () => Promise<FileSystemDirectoryHandle>;

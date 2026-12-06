@@ -12,20 +12,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
-import { SupportedLanguage } from "../../Components/types";
-import { runPipeline } from "./pipeline";
+import { SupportedLanguage } from "../../../Components/types";
+import { runPipeline } from "../runtime/pipeline";
 import type {
   ByteSource,
   OutputSink,
   SinkCloseResult,
-} from "./types";
-import { CsvType } from "../csv";
-import { JsonType } from "../json";
+} from "../core/types";
+import { CsvType } from "../../csv";
+import { JsonType } from "../../json";
 
 /**
  * Manual benchmark. It is skipped unless BENCH_LARGE is set:
  *
- *   BENCH_LARGE=1 npx vitest run src/Logic/streaming/large.bench.test.ts
+ *   BENCH_LARGE=1 npx vitest run src/Logic/streaming/benchmarks/streaming.bench.test.ts
  *
  * The default is 1 GB; set BENCH_SIZE_MB=100 for a quicker run. Generation and
  * conversion are done on disk so the benchmark measures the pipeline rather
@@ -139,6 +139,7 @@ describe.skipIf(!enabled)("large input benchmark", () => {
         from: format === "json" ? SupportedLanguage.json : SupportedLanguage.csv,
         to: SupportedLanguage.csv,
         sink,
+        simd: process.env.BENCH_SIMD !== "0",
       });
       const elapsedMs = performance.now() - started;
 
@@ -152,7 +153,8 @@ describe.skipIf(!enabled)("large input benchmark", () => {
         `[streaming ${format}->csv] file=${formatMb(fileBytes)} rows=${result.rowCount.toLocaleString()} ` +
           `generate=${(generationMs / 1000).toFixed(1)}s convert=${(elapsedMs / 1000).toFixed(2)}s ` +
           `speed=${inputMbPerSecond.toFixed(1)} MB/s rows/s=${Math.round(rowsPerSecond).toLocaleString()} ` +
-          `peakRss=${formatMb(peakRss)} output=${formatMb(sink.bytes)}`,
+          `peakRss=${formatMb(peakRss)} output=${formatMb(sink.bytes)} ` +
+          `simd=${process.env.BENCH_SIMD === "0" ? "off" : "on"}`,
       );
 
       expect(result.rowCount).toBeGreaterThan(0);

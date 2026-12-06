@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfigProvider, notification } from "antd";
-import { debounce } from "lodash";
 import { warmTheme } from "./theme";
 import { GetSettings, SetSettings } from "./Logic/storage";
 import type { UserSettings } from "./Logic/user_settings";
@@ -8,25 +7,25 @@ import { getSettings } from "./Logic/resolver";
 import { detectFormat } from "./Logic/auto_detect_format";
 import type { Settings } from "./Logic/types";
 import { SupportedLanguage } from "./Components/types";
-import type { Data, Result } from "./Components/types";
-import { spawnParserWorker } from "./Logic/worker";
-import { spawnLargeFileWorker } from "./Logic/largeFileWorker";
+import { spawnStreamingWorker } from "./Logic/streaming/streamingWorker";
 import { removeOpfsFile } from "./Logic/download";
+import { runPipeline } from "./Logic/streaming/runtime/pipeline";
+import { createMemorySink } from "./Logic/streaming/runtime/sinks";
 import useDebounce from "./Logic/useDebounce";
-import type { MessageData } from "./Worker/types";
 import type { SampleData } from "./Logic/samples";
 import {
-  LARGE_FILE_PREVIEW_ROWS,
-  LARGE_FILE_THRESHOLD,
+  PREVIEW_ROWS,
+  LARGE_SOURCE_THRESHOLD,
   detectFileFormat,
   formatFromFileName,
-} from "./Logic/largeFile";
-import type { LargeJobState } from "./Logic/streaming/job";
-import { createLargeJobState } from "./Logic/streaming/job";
+} from "./Logic/streaming/source";
+import type { StreamingJobState } from "./Logic/streaming/runtime/job";
+import { createStreamingJobState } from "./Logic/streaming/runtime/job";
 import type {
-  LargeJobRequest,
-  LargeJobResponse,
-} from "./Logic/streaming/protocol";
+  StreamingJobRequest,
+  StreamingJobResponse,
+  StreamingSource,
+} from "./Logic/streaming/runtime/protocol";
 import { Header } from "./Components/Header";
 import { Hero } from "./Components/Hero";
 import { InputPanel } from "./Components/InputPanel";
@@ -38,6 +37,12 @@ import { FaqSection } from "./Components/FaqSection";
 import { AboutSection } from "./Components/AboutSection";
 import { ArrowRightIcon } from "./Components/Icons";
 import "./styles.css";
+
+const MIME: Record<SupportedLanguage, string> = {
+  [SupportedLanguage.json]: "application/json",
+  [SupportedLanguage.csv]: "text/csv",
+  [SupportedLanguage.tsv]: "text/tab-separated-values",
+};
 
 const DataTool = () => {
   const [defaultSettings] = useState(GetSettings);
@@ -52,49 +57,50 @@ const DataTool = () => {
   const [isAutoDetect, setIsAutoDetect] = useState<boolean>(
     defaultSettings.isAutoDetect,
   );
-  const [ir, setIR] = useState<Data>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [isParsing, setIsParsing] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [activeSampleKey, setActiveSampleKey] = useState<string | undefined>();
-  const [largeFile, setLargeFile] = useState<File | null>(null);
-  const [largeJob, setLargeJob] = useState<LargeJobState | null>(null);
-  const [largeRetry, setLargeRetry] = useState(0);
-  const largeWorkerRef = useRef<Worker | null>(null);
-  const largeOutputNameRef = useRef<string | null>(null);
-  const fileSelectionRef = useRef(0);
+  const [largeSourceFile, setLargeSourceFile] = useState<File | null>(null);
+  const [job, setJob] = useState<StreamingJobState | null>(null);
+  const [retry, setRetry] = useState(0);
+  const workerRef = useRef<Worker | null>(null);
+  const outputNameRef = useRef<string | null>(null);
+  const selectionRef = useRef(0);
   const [api, contextHolder] = notification.useNotification();
 
-  const isLargeMode = largeFile !== null;
-
-  const isAwaitingParse =
-    !isLargeMode &&
-    (isParsing || (value.trim().length > 0 && value !== debouncedValue));
+  const isLargeSource = largeSourceFile !== null;
 
   const activeFromLang = useMemo(() => {
-    if (isLargeMode) return fromLang;
+    if (isLargeSource) return fromLang;
     if (!isAutoDetect || debouncedValue.length === 0) return fromLang;
     return detectFormat(debouncedValue);
-  }, [isAutoDetect, debouncedValue, fromLang, isLargeMode]);
+  }, [isAutoDetect, debouncedValue, fromLang, isLargeSource]);
 
-  const notifyUser = useMemo(
-    () =>
-      debounce((errMsg: string) => {
-        api.error({
-          title: "Couldn't parse that",
-          description: errMsg,
-          duration: 3,
-        });
-      }, 250),
-    [api],
-  );
+  /**
+   * Every input, whether typed, pasted, or uploaded, becomes a File. Small
+   * sources keep every row and use an in-memory output; large sources keep a
+   * bounded preview and stream the output to disk. The parser and converter
+   * are the same in both cases.
+   */
+  const sourceFile = useMemo(() => {
+    if (isLargeSource) return largeSourceFile;
+    if (debouncedValue.length === 0) return null;
+    return new File([debouncedValue], `input.${activeFromLang.language}`, {
+      type: "text/plain",
+    });
+  }, [
+    isLargeSource,
+    largeSourceFile,
+    debouncedValue,
+    activeFromLang.language,
+  ]);
 
-  useEffect(() => () => notifyUser.cancel(), [notifyUser]);
+  const hasInput = sourceFile !== null || value.trim().length > 0;
+  const isPending = !isLargeSource && value !== debouncedValue;
 
   useEffect(() => {
-    if (isLargeMode || !isAutoDetect || debouncedValue.length === 0) return;
+    if (isLargeSource || !isAutoDetect || debouncedValue.length === 0) return;
     setFromLang(detectFormat(debouncedValue));
-  }, [isAutoDetect, debouncedValue, isLargeMode]);
+  }, [isAutoDetect, debouncedValue, isLargeSource]);
 
   useEffect(() => {
     const userSettings: UserSettings = {
@@ -106,264 +112,285 @@ const DataTool = () => {
   }, [fromLang, toLang, isAutoDetect]);
 
   useEffect(() => {
-    if (isLargeMode) {
-      setIR([]);
-      setError(null);
-      setIsParsing(false);
+    if (!sourceFile) {
+      setJob(null);
       return;
     }
-
-    notifyUser.cancel();
-
-    if (debouncedValue.trim().length === 0) {
-      setIR([]);
-      setError(null);
-      setIsParsing(false);
-      return;
-    }
-
-    setIsParsing(true);
-    setError(null);
 
     let cancelled = false;
-    let settled = false;
     let worker: Worker | null = null;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const currentSource = sourceFile;
+    setJob(createStreamingJobState());
 
-    const finish = (nextIR: Data, errMsg: string) => {
-      if (settled || cancelled) return;
-      settled = true;
-      if (timeout) clearTimeout(timeout);
-      worker?.terminate();
+    const start = async () => {
+      let source: StreamingSource;
 
-      if (errMsg.length > 0) {
-        setIR([]);
-        setError(errMsg);
-        notifyUser(errMsg);
-      } else {
-        setIR(Array.isArray(nextIR) ? nextIR : []);
-        setError(null);
-      }
-      setIsParsing(false);
-    };
-
-    // If a worker is blocked (CSP, unsupported browser, asset issue) or takes
-    // too long, parse on the main thread so the preview still updates.
-    const parseOnMainThread = () => {
-      if (settled || cancelled) return;
       try {
-        const [nextIR, errMsg] = activeFromLang.fromType(debouncedValue) as Result;
-        finish(nextIR, errMsg ? String(errMsg) : "");
-      } catch (err) {
-        finish([], String(err));
+        if (isLargeSource) {
+          source = { size: currentSource.size, file: currentSource };
+        } else {
+          const bytes = await currentSource.arrayBuffer();
+          source = { size: currentSource.size, bytes };
+        }
+      } catch (error) {
+        if (cancelled) return;
+        const message =
+          error instanceof Error ? error.message : String(error);
+        setJob((previous) =>
+          previous
+            ? { ...previous, status: "error", error: message }
+            : previous,
+        );
+        return;
+      }
+
+      if (cancelled) return;
+
+      try {
+        const activeWorker = spawnStreamingWorker();
+        worker = activeWorker;
+        workerRef.current = activeWorker;
+
+        activeWorker.onmessage = (event: MessageEvent<StreamingJobResponse>) => {
+          if (cancelled) return;
+          const message = event.data;
+
+          if (message.type === "output-started") {
+            outputNameRef.current = message.name;
+            return;
+          }
+
+          if (message.type === "progress") {
+            setJob((previous) =>
+              previous
+                ? { ...previous, progress: message.progress }
+                : previous,
+            );
+            return;
+          }
+
+          if (message.type === "preview") {
+            setJob((previous) =>
+              previous ? { ...previous, preview: message.preview } : previous,
+            );
+            return;
+          }
+
+          if (message.type === "done") {
+            outputNameRef.current = message.result.output.name ?? null;
+            activeWorker.terminate();
+            if (workerRef.current === activeWorker) workerRef.current = null;
+            setJob((previous) => ({
+              status: "done",
+              progress: previous?.progress ?? null,
+              preview: {
+                headers: message.result.headers,
+                rows: message.result.preview,
+                rowCount: message.result.rowCount,
+                partial: false,
+              },
+              rows: message.result.rows,
+              output: message.result.output,
+              streamingToDisk: message.result.streamingToDisk,
+              error: null,
+            }));
+            return;
+          }
+
+          if (message.type === "cancelled") {
+            const name = outputNameRef.current;
+            outputNameRef.current = null;
+            if (name) void removeOpfsFile(name);
+            activeWorker.terminate();
+            if (workerRef.current === activeWorker) workerRef.current = null;
+            setJob((previous) =>
+              previous ? { ...previous, status: "cancelled" } : previous,
+            );
+            return;
+          }
+
+          const failedName = outputNameRef.current;
+          outputNameRef.current = null;
+          if (failedName) void removeOpfsFile(failedName);
+          activeWorker.terminate();
+          if (workerRef.current === activeWorker) workerRef.current = null;
+          setJob((previous) =>
+            previous
+              ? { ...previous, status: "error", error: message.message }
+              : {
+                  ...createStreamingJobState(),
+                  status: "error",
+                  error: message.message,
+                },
+          );
+        };
+
+        activeWorker.onerror = (event) => {
+          if (cancelled) return;
+          const failedName = outputNameRef.current;
+          outputNameRef.current = null;
+          if (failedName) void removeOpfsFile(failedName);
+          activeWorker.terminate();
+          if (workerRef.current === activeWorker) workerRef.current = null;
+          setJob((previous) =>
+            previous
+              ? {
+                  ...previous,
+                  status: "error",
+                  error:
+                    event.message ||
+                    "The streaming worker could not start. Your browser may block Web Workers.",
+                }
+              : previous,
+          );
+        };
+
+        activeWorker.onmessageerror = () => {
+          if (cancelled) return;
+          const failedName = outputNameRef.current;
+          outputNameRef.current = null;
+          if (failedName) void removeOpfsFile(failedName);
+          activeWorker.terminate();
+          if (workerRef.current === activeWorker) workerRef.current = null;
+          setJob((previous) =>
+            previous
+              ? {
+                  ...previous,
+                  status: "error",
+                  error: "The streaming worker sent an unreadable message.",
+                }
+              : previous,
+          );
+        };
+
+        const request: StreamingJobRequest = {
+          type: "start",
+          source,
+          from: activeFromLang.language,
+          to: toLang.language,
+          previewRows: PREVIEW_ROWS,
+          retainRows: !isLargeSource,
+          outputMode: isLargeSource ? "auto" : "memory",
+        };
+
+        if (source.bytes) {
+          activeWorker.postMessage(request, [source.bytes]);
+        } else {
+          activeWorker.postMessage(request);
+        }
+      } catch (error) {
+        if (cancelled) return;
+
+        // Small sources can still be converted on the main thread if the
+        // browser blocks workers. Large sources must stay in a worker.
+        if (!isLargeSource && source.bytes) {
+          try {
+            const bytes = source.bytes;
+            const sink = createMemorySink(MIME[toLang.language]);
+            const result = await runPipeline({
+              source: {
+                size: bytes.byteLength,
+                stream: async function* () {
+                  yield new Uint8Array(bytes);
+                },
+              },
+              from: activeFromLang.language,
+              to: toLang.language,
+              sink,
+              retainRows: true,
+              previewRows: PREVIEW_ROWS,
+            });
+            if (cancelled) return;
+            setJob({
+              status: "done",
+              progress: null,
+              preview: {
+                headers: result.headers,
+                rows: result.preview,
+                rowCount: result.rowCount,
+                partial: false,
+              },
+              rows: result.rows,
+              output: result.output,
+              streamingToDisk: false,
+              error: null,
+            });
+            return;
+          } catch (fallbackError) {
+            if (cancelled) return;
+            const message =
+              fallbackError instanceof Error
+                ? fallbackError.message
+                : String(fallbackError);
+            setJob((previous) =>
+              previous
+                ? { ...previous, status: "error", error: message }
+                : previous,
+            );
+            return;
+          }
+        }
+
+        const message =
+          error instanceof Error ? error.message : String(error);
+        setJob((previous) =>
+          previous
+            ? { ...previous, status: "error", error: message }
+            : previous,
+        );
       }
     };
 
-    try {
-      worker = spawnParserWorker();
-      worker.onmessage = (event: MessageEvent) => {
-        const [nextIR, errMsg] = (event.data ?? [[], ""]) as Result;
-        finish(nextIR, errMsg ? String(errMsg) : "");
-      };
-      worker.onerror = () => parseOnMainThread();
-      worker.onmessageerror = () => parseOnMainThread();
-      timeout = setTimeout(parseOnMainThread, 6000);
-      worker.postMessage({
-        fromType: activeFromLang.language,
-        data: debouncedValue,
-      } as MessageData);
-    } catch {
-      parseOnMainThread();
-    }
+    void start();
 
     return () => {
       cancelled = true;
-      if (timeout) clearTimeout(timeout);
       worker?.terminate();
-    };
-  }, [activeFromLang, debouncedValue, notifyUser, isLargeMode]);
-
-  // Large files never enter the textarea or the normal parser: a dedicated
-  // worker streams the File, converts it, and writes the result to disk.
-  useEffect(() => {
-    if (!largeFile) return;
-
-    let cancelled = false;
-    const worker = spawnLargeFileWorker();
-    largeWorkerRef.current = worker;
-    setLargeJob(createLargeJobState());
-
-    worker.onmessage = (event: MessageEvent<LargeJobResponse>) => {
-      if (cancelled) return;
-      const message = event.data;
-
-      if (message.type === "output-started") {
-        largeOutputNameRef.current = message.name;
-        return;
-      }
-
-      if (message.type === "progress") {
-        setLargeJob((previous) =>
-          previous ? { ...previous, progress: message.progress } : previous,
-        );
-        return;
-      }
-
-      if (message.type === "preview") {
-        setLargeJob((previous) =>
-          previous ? { ...previous, preview: message.preview } : previous,
-        );
-        return;
-      }
-
-      if (message.type === "done") {
-        largeOutputNameRef.current = message.result.output.name ?? null;
-        worker.terminate();
-        if (largeWorkerRef.current === worker) {
-          largeWorkerRef.current = null;
-        }
-        setLargeJob((previous) => ({
-          status: "done",
-          progress: previous?.progress ?? null,
-          preview: {
-            headers: message.result.headers,
-            rows: message.result.preview,
-            rowCount: message.result.rowCount,
-            partial: false,
-          },
-          output: message.result.output,
-          streamingToDisk: message.result.streamingToDisk,
-          error: null,
-        }));
-        return;
-      }
-
-      if (message.type === "cancelled") {
-        const name = largeOutputNameRef.current;
-        largeOutputNameRef.current = null;
-        if (name) void removeOpfsFile(name);
-        worker.terminate();
-        if (largeWorkerRef.current === worker) {
-          largeWorkerRef.current = null;
-        }
-        setLargeJob((previous) =>
-          previous ? { ...previous, status: "cancelled" } : previous,
-        );
-        return;
-      }
-
-      const failedName = largeOutputNameRef.current;
-      largeOutputNameRef.current = null;
-      if (failedName) void removeOpfsFile(failedName);
-      worker.terminate();
-      if (largeWorkerRef.current === worker) {
-        largeWorkerRef.current = null;
-      }
-      setLargeJob((previous) =>
-        previous
-          ? { ...previous, status: "error", error: message.message }
-          : { ...createLargeJobState(), status: "error", error: message.message },
-      );
-    };
-
-    worker.onerror = (event) => {
-      if (cancelled) return;
-      const failedName = largeOutputNameRef.current;
-      largeOutputNameRef.current = null;
-      if (failedName) void removeOpfsFile(failedName);
-      worker.terminate();
-      if (largeWorkerRef.current === worker) {
-        largeWorkerRef.current = null;
-      }
-      setLargeJob((previous) =>
-        previous
-          ? {
-              ...previous,
-              status: "error",
-              error:
-                event.message ||
-                "The streaming worker could not start. Your browser may block Web Workers.",
-            }
-          : previous,
-      );
-    };
-
-    worker.onmessageerror = () => {
-      if (cancelled) return;
-      const failedName = largeOutputNameRef.current;
-      largeOutputNameRef.current = null;
-      if (failedName) void removeOpfsFile(failedName);
-      worker.terminate();
-      if (largeWorkerRef.current === worker) {
-        largeWorkerRef.current = null;
-      }
-      setLargeJob((previous) =>
-        previous
-          ? {
-              ...previous,
-              status: "error",
-              error: "The streaming worker sent an unreadable message.",
-            }
-          : previous,
-      );
-    };
-
-    worker.postMessage({
-      type: "start",
-      file: largeFile,
-      from: fromLang.language,
-      to: toLang.language,
-      previewRows: LARGE_FILE_PREVIEW_ROWS,
-    } as LargeJobRequest);
-
-    return () => {
-      cancelled = true;
-      worker.terminate();
-      if (largeWorkerRef.current === worker) {
-        largeWorkerRef.current = null;
-      }
-      const name = largeOutputNameRef.current;
+      if (workerRef.current === worker) workerRef.current = null;
+      const name = outputNameRef.current;
       if (name) {
-        largeOutputNameRef.current = null;
+        outputNameRef.current = null;
         void removeOpfsFile(name);
       }
     };
-  }, [largeFile, fromLang.language, toLang.language, largeRetry]);
+  }, [sourceFile, activeFromLang.language, toLang.language, isLargeSource, retry]);
 
-  const stopLargeJob = useCallback(() => {
-    largeWorkerRef.current?.terminate();
-    largeWorkerRef.current = null;
-    const name = largeOutputNameRef.current;
-    largeOutputNameRef.current = null;
+  const disposeJob = useCallback(() => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    const name = outputNameRef.current;
+    outputNameRef.current = null;
     if (name) void removeOpfsFile(name);
-    setLargeJob((previous) =>
+  }, []);
+
+  const handleCancel = useCallback(() => {
+    selectionRef.current += 1;
+    disposeJob();
+    setJob((previous) =>
       previous ? { ...previous, status: "cancelled" } : previous,
     );
+  }, [disposeJob]);
+
+  const handleRetry = useCallback(() => {
+    setRetry((count) => count + 1);
   }, []);
 
-  const handleLargeCancel = useCallback(() => {
-    fileSelectionRef.current += 1;
-    stopLargeJob();
-  }, [stopLargeJob]);
-
-  const handleLargeRetry = useCallback(() => {
-    setLargeRetry((count) => count + 1);
-  }, []);
-
-  const clearLarge = useCallback(() => {
-    fileSelectionRef.current += 1;
-    stopLargeJob();
-    setLargeFile(null);
-    setLargeJob(null);
-  }, [stopLargeJob]);
+  const resetSource = useCallback(() => {
+    selectionRef.current += 1;
+    disposeJob();
+    setJob(null);
+    setLargeSourceFile(null);
+    setActiveSampleKey(undefined);
+  }, [disposeJob]);
 
   const handleValueChange = useCallback(
     (nextValue: string) => {
-      clearLarge();
+      resetSource();
+      setFileName(null);
 
       // A very large paste is moved straight into the streaming path instead
       // of asking the textarea to render tens of megabytes of text.
-      if (nextValue.length > LARGE_FILE_THRESHOLD) {
+      if (nextValue.length > LARGE_SOURCE_THRESHOLD) {
         const format = isAutoDetect
           ? detectFormat(nextValue).language
           : fromLang.language;
@@ -373,12 +400,8 @@ const DataTool = () => {
           });
           setValue("");
           setFileName(file.name);
-          setActiveSampleKey(undefined);
-          setError(null);
-          setIR([]);
-          setIsParsing(false);
           setFromLang(getSettings(format));
-          setLargeFile(file);
+          setLargeSourceFile(file);
           return;
         } catch {
           // Fall through to the normal editor if the browser cannot create a
@@ -387,26 +410,15 @@ const DataTool = () => {
       }
 
       setValue(nextValue);
-      setFileName(null);
-      setActiveSampleKey(undefined);
-      if (nextValue.trim().length === 0) {
-        setIR([]);
-        setIsParsing(false);
-      }
-      setError(null);
     },
-    [clearLarge, fromLang.language, isAutoDetect],
+    [fromLang.language, isAutoDetect, resetSource],
   );
 
   const handleClear = useCallback(() => {
-    clearLarge();
+    resetSource();
     setValue("");
-    setIR([]);
-    setError(null);
-    setIsParsing(false);
     setFileName(null);
-    setActiveSampleKey(undefined);
-  }, [clearLarge]);
+  }, [resetSource]);
 
   const handleInputFormatChange = useCallback(
     (language: SupportedLanguage) => {
@@ -427,31 +439,29 @@ const DataTool = () => {
   const handleAutoDetectChange = useCallback(
     (enabled: boolean) => {
       setIsAutoDetect(enabled);
-      if (enabled && largeFile) {
-        const selection = ++fileSelectionRef.current;
-        void detectFileFormat(largeFile)
+      if (enabled && largeSourceFile) {
+        const selection = ++selectionRef.current;
+        void detectFileFormat(largeSourceFile)
           .then((format) => {
-            if (selection === fileSelectionRef.current) {
+            if (selection === selectionRef.current) {
               setFromLang(getSettings(format));
             }
           })
           .catch(() => undefined);
       }
     },
-    [largeFile],
+    [largeSourceFile],
   );
 
   const handleSelectSample = useCallback(
     (sample: SampleData) => {
-      clearLarge();
+      resetSource();
       setValue(sample.value);
       setFromLang(getSettings(sample.from));
       setToLang(getSettings(sample.to));
       setIsAutoDetect(true);
       setFileName(`${sample.key}.${sample.from}`);
       setActiveSampleKey(sample.key);
-      setError(null);
-      setIR([]);
 
       if (
         typeof window !== "undefined" &&
@@ -461,23 +471,17 @@ const DataTool = () => {
         converter?.scrollIntoView?.({ behavior: "smooth", block: "start" });
       }
     },
-    [clearLarge],
+    [resetSource],
   );
 
   const handleFileSelected = useCallback(
     async (file: File) => {
-      const selection = ++fileSelectionRef.current;
-      setError(null);
-      setIR([]);
-      setIsParsing(false);
-      setActiveSampleKey(undefined);
+      resetSource();
+      const selection = ++selectionRef.current;
       setFileName(file.name);
       setValue("");
-      stopLargeJob();
-      setLargeFile(null);
-      setLargeJob(null);
 
-      if (file.size > LARGE_FILE_THRESHOLD) {
+      if (file.size > LARGE_SOURCE_THRESHOLD) {
         let format: SupportedLanguage =
           formatFromFileName(file.name) ?? SupportedLanguage.csv;
         try {
@@ -485,17 +489,17 @@ const DataTool = () => {
         } catch {
           // Fall back to the extension/default when sniffing fails.
         }
-        if (selection !== fileSelectionRef.current) return;
+        if (selection !== selectionRef.current) return;
 
         setIsAutoDetect(true);
         setFromLang(getSettings(format));
-        setLargeFile(file);
+        setLargeSourceFile(file);
         return;
       }
 
       try {
         const text = await file.text();
-        if (selection !== fileSelectionRef.current) return;
+        if (selection !== selectionRef.current) return;
         if (text.trim().length === 0) {
           api.error({
             title: "File not loaded",
@@ -519,7 +523,7 @@ const DataTool = () => {
         });
       }
     },
-    [api, stopLargeJob],
+    [api, resetSource],
   );
 
   return (
@@ -553,8 +557,8 @@ const DataTool = () => {
             onFileSelected={handleFileSelected}
             fileName={fileName}
             largeFile={
-              largeFile
-                ? { name: largeFile.name, size: largeFile.size }
+              isLargeSource && largeSourceFile
+                ? { name: largeSourceFile.name, size: largeSourceFile.size }
                 : null
             }
           />
@@ -564,17 +568,16 @@ const DataTool = () => {
           </div>
 
           <OutputPanel
-            data={ir}
-            error={error}
-            isParsing={isAwaitingParse}
-            hasInput={isLargeMode || value.trim().length > 0}
+            job={job}
+            isLarge={isLargeSource}
+            isPending={isPending}
+            hasInput={hasInput}
             toLang={toLang}
             onFormatChange={handleOutputFormatChange}
             onSelectSample={handleSelectSample}
             api={api}
-            largeJob={largeJob}
-            onCancelLarge={handleLargeCancel}
-            onRetryLarge={handleLargeRetry}
+            onCancel={handleCancel}
+            onRetry={handleRetry}
           />
         </section>
 

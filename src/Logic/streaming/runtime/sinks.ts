@@ -1,4 +1,4 @@
-import type { OutputSink, SinkCloseResult } from "./types";
+import type { OutputSink, SinkCloseResult } from "../core/types";
 
 const OPFS_PREFIX = "data-tool-output-";
 const OPFS_MAX_AGE_MS = 30 * 60 * 1000;
@@ -17,9 +17,10 @@ export const createMemorySink = (mime: string): OutputSink => {
       parts.push(chunk);
     },
     close(): SinkCloseResult {
-      const blob = new Blob(parts, { type: mime });
+      const text = parts.join("");
+      const blob = new Blob([text], { type: mime });
       parts = [];
-      return { kind: "blob", blob, size: blob.size, mime };
+      return { kind: "blob", blob, size: blob.size, mime, text };
     },
     abort(): void {
       parts = [];

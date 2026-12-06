@@ -1,16 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { SupportedLanguage } from "../../Components/types";
-import { CsvType } from "../csv";
-import { JsonType } from "../json";
-import { TsvType } from "../tsv";
+import { SupportedLanguage } from "../../../Components/types";
+import { CsvType } from "../../csv";
+import { JsonType } from "../../json";
+import { TsvType } from "../../tsv";
 import { runPipeline } from "./pipeline";
 import type {
   ByteSource,
   JobProgress,
   OutputSink,
+  PipelineOptions,
   PreviewSnapshot,
   SinkCloseResult,
-} from "./types";
+} from "../core/types";
 
 class CollectingSink implements OutputSink {
   chunks: string[] = [];
@@ -56,6 +57,7 @@ interface RunOutput {
   progresses: JobProgress[];
   previews: PreviewSnapshot[];
   rowCount: number;
+  rows: Array<Record<string, unknown>>;
 }
 
 const run = async (
@@ -64,6 +66,7 @@ const run = async (
   to: SupportedLanguage,
   chunkSize = 0,
   signal?: AbortSignal,
+  overrides: Partial<PipelineOptions> = {},
 ): Promise<RunOutput> => {
   const sink = new CollectingSink();
   const progresses: JobProgress[] = [];
@@ -77,6 +80,7 @@ const run = async (
     signal,
     onProgress: (progress) => progresses.push(progress),
     onPreview: (preview) => previews.push(preview),
+    ...overrides,
   });
 
   return {
@@ -85,6 +89,7 @@ const run = async (
     progresses,
     previews,
     rowCount: result.rowCount,
+    rows: result.rows,
   };
 };
 
@@ -223,6 +228,163 @@ describe("runPipeline parity with the existing converters", () => {
     );
 
     expect(output).toBe(expected);
+  });
+});
+
+describe("runPipeline unified small/large mode", () => {
+  test("retains every row when retainRows is set", async () => {
+    const { rows, rowCount } = await run(
+      jsonInput,
+      SupportedLanguage.json,
+      SupportedLanguage.csv,
+      7,
+      undefined,
+      { retainRows: true },
+    );
+
+    expect(rowCount).toBe(4);
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toMatchObject({ id: 1, name: "Amara Okafor" });
+  });
+
+  test("keeps the preview bounded while retaining all rows", async () => {
+    const rows = Array.from({ length: 500 }, (_, index) => ({
+      id: index,
+      name: `Person ${index}`,
+    }));
+    const input = JSON.stringify(rows);
+    const result = await run(
+      input,
+      SupportedLanguage.json,
+      SupportedLanguage.csv,
+      64,
+      undefined,
+      { retainRows: true, previewRows: 20 },
+    );
+
+    expect(result.rowCount).toBe(500);
+    expect(result.rows).toHaveLength(500);
+    expect(result.previews[result.previews.length - 1].rows).toHaveLength(20);
+  });
+
+  test("gives identical results with SIMD on and off", async () => {
+    const input =
+      'id,name,note\r\n1,Amara,"x,y"\r\n2,Kenji,"line1\nline2"\r\n3,Zoë,"héllo"\r\n';
+
+    const withSimd = await run(
+      input,
+      SupportedLanguage.csv,
+      SupportedLanguage.json,
+      9,
+      undefined,
+      { simd: true },
+    );
+    const withoutSimd = await run(
+      input,
+      SupportedLanguage.csv,
+      SupportedLanguage.json,
+      9,
+      undefined,
+      { simd: false },
+    );
+
+    expect(withSimd.output).toBe(withoutSimd.output);
+    expect(withSimd.rows).toEqual(withoutSimd.rows);
+  });
+});
+
+describe("runPipeline consistency matrix", () => {
+  const corpus: Array<{
+    from: SupportedLanguage;
+    text: string;
+  }> = [
+    {
+      from: SupportedLanguage.csv,
+      text: 'a,b,c\r\n1,"x,y",3\r\n4,"line\nbreak",6\r\n',
+    },
+    {
+      from: SupportedLanguage.tsv,
+      text: "a\tb\n1\t2\n3\t4\n",
+    },
+    {
+      from: SupportedLanguage.json,
+      text: JSON.stringify(
+        [
+          { a: 1, b: "x,y" },
+          { b: "line\nbreak", c: true },
+          { a: 2 },
+        ],
+        null,
+        2,
+      ),
+    },
+  ];
+
+  test("produces identical output for every chunking and SIMD setting", async () => {
+    for (const input of corpus) {
+      for (const to of [
+        SupportedLanguage.csv,
+        SupportedLanguage.tsv,
+        SupportedLanguage.json,
+      ]) {
+        const baseline = await run(
+          input.text,
+          input.from,
+          to,
+          0,
+          undefined,
+          { simd: false, retainRows: false },
+        );
+
+        for (const chunkSize of [1, 3, 16, 1024]) {
+          for (const simd of [false, true]) {
+            const result = await run(
+              input.text,
+              input.from,
+              to,
+              chunkSize,
+              undefined,
+              { simd, retainRows: false },
+            );
+            expect(result.output).toBe(baseline.output);
+            expect(result.rows).toEqual(baseline.rows);
+          }
+        }
+
+        const retained = await run(
+          input.text,
+          input.from,
+          to,
+          7,
+          undefined,
+          { simd: true, retainRows: true },
+        );
+        expect(retained.output).toBe(baseline.output);
+        expect(retained.rows).toHaveLength(baseline.rowCount);
+        expect(retained.rows).toEqual(baseline.rows);
+      }
+    }
+  });
+
+  test("reads a source that only provides arrayBuffer", async () => {
+    const bytes = new TextEncoder().encode(csvInput);
+    const source: ByteSource = {
+      size: bytes.byteLength,
+      arrayBuffer: async () => bytes.slice().buffer,
+    };
+    const sink = new CollectingSink();
+    const result = await runPipeline({
+      source,
+      from: SupportedLanguage.csv,
+      to: SupportedLanguage.json,
+      sink,
+      retainRows: true,
+      simd: false,
+    });
+
+    const [expected] = CsvType.fromType(csvInput);
+    expect(result.rows).toEqual(expected);
+    expect(result.rows).toHaveLength(3);
   });
 });
 

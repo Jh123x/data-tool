@@ -1,15 +1,16 @@
-import type { Data, SupportedLanguage } from "../../Components/types";
-import { SupportedLanguage as Lang } from "../../Components/types";
-import { decodeUtf8WithSize } from "./bytes";
-import { createDelimitedParser } from "./delimited";
-import { createRow, normalizeHeaders } from "./headers";
-import { createJsonArrayParser } from "./json-array";
+import type { Data, SupportedLanguage } from "../../../Components/types";
+import { SupportedLanguage as Lang } from "../../../Components/types";
+import { decodeUtf8WithSize } from "../core/bytes";
+import { createDelimitedParser } from "../parsers/delimited";
+import { createRow, normalizeHeaders } from "../core/headers";
+import { createJsonArrayParser } from "../parsers/json-array";
+import { loadSimdScanner } from "../simd/simd-scan";
 import {
   ROW_BREAK,
   serializeDelimitedRow,
   serializeHeaders,
   serializeObjectRow,
-} from "./serialize";
+} from "../core/serialize";
 import type {
   JobPhase,
   JobProgress,
@@ -17,7 +18,7 @@ import type {
   PipelineOptions,
   PipelineResult,
   PreviewSnapshot,
-} from "./types";
+} from "../core/types";
 
 const FLUSH_CHARS = 4 * 1024 * 1024;
 const PROGRESS_INTERVAL_MS = 100;
@@ -96,6 +97,7 @@ interface RunResult {
   headers: string[];
   rowCount: number;
   preview: Data;
+  rows: Data;
 }
 
 export const runPipeline = async (
@@ -112,8 +114,11 @@ export const runPipeline = async (
     now = () => Date.now(),
   } = options;
 
+  const scanner = options.simd === false ? null : await loadSimdScanner();
+
   const previewLimit = options.previewRows ?? DEFAULT_PREVIEW_ROWS;
   const previewByteLimit = options.previewBytes ?? DEFAULT_PREVIEW_BYTES;
+  const retainRows = options.retainRows === true;
   const earlyPreviewLimit = Math.min(
     options.earlyPreviewRows ?? DEFAULT_EARLY_PREVIEW_ROWS,
     previewLimit,
@@ -193,6 +198,7 @@ export const runPipeline = async (
     let headers: string[] | null = null;
     let rowCount = 0;
     const preview: Data = [];
+    const rows: Data | null = retainRows ? [] : null;
     let previewBytes = 0;
     let wroteRow = false;
     let sentEarlyPreview = false;
@@ -202,6 +208,7 @@ export const runPipeline = async (
     const parser = createDelimitedParser({
       delimiter: delimiterIn,
       skipEmptyLines: true,
+      scanner: scanner ?? undefined,
       onRecord: (record) => {
         if (headers === null) {
           headers = normalizeHeaders(record);
@@ -225,26 +232,20 @@ export const runPipeline = async (
 
         rowCount += 1;
 
+        const needsRow =
+          outputJson || rows !== null || preview.length < previewLimit;
+        const row = needsRow
+          ? rowFromRecord(record, currentHeaders)
+          : null;
+
+        let serializedLength: number;
         if (outputJson) {
-          const row = rowFromRecord(record, currentHeaders);
           const serialized = JSON.stringify(row);
+          serializedLength = serialized.length;
           writer.write((wroteRow ? "," : "") + serialized);
-          if (
-            preview.length < previewLimit &&
-            (preview.length === 0 || previewBytes + serialized.length <= previewByteLimit)
-          ) {
-            preview.push(row);
-            previewBytes += serialized.length;
-          }
         } else {
           const line = serializeDelimitedRow(record, delimiterOut);
-          if (
-            preview.length < previewLimit &&
-            (preview.length === 0 || previewBytes + line.length <= previewByteLimit)
-          ) {
-            preview.push(rowFromRecord(record, currentHeaders));
-            previewBytes += line.length;
-          }
+          serializedLength = line.length;
           writer.write(
             wroteRow
               ? ROW_BREAK + line
@@ -252,6 +253,18 @@ export const runPipeline = async (
                   ROW_BREAK +
                   line,
           );
+        }
+
+        if (row) {
+          rows?.push(row);
+          if (
+            preview.length < previewLimit &&
+            (preview.length === 0 ||
+              previewBytes + serializedLength <= previewByteLimit)
+          ) {
+            preview.push(row);
+            previewBytes += serializedLength;
+          }
         }
         wroteRow = true;
 
@@ -262,10 +275,10 @@ export const runPipeline = async (
       },
     });
 
-    for await (const { text, bytes } of decodeUtf8WithSize(source)) {
+    for await (const { text, bytes, hint } of decodeUtf8WithSize(source)) {
       ensureNotAborted();
       bytesProcessed += bytes;
-      if (text.length > 0) parser.push(text);
+      if (text.length > 0) parser.push(text, hint);
       rowsProcessed = rowCount;
       if (writer.needsFlush()) await writer.flush();
       report(false, "writing");
@@ -279,7 +292,12 @@ export const runPipeline = async (
     const finalHeaders = headers ?? [];
     emitPreview(finalHeaders, preview, rowCount, false);
 
-    return { headers: finalHeaders, rowCount, preview };
+    return {
+      headers: finalHeaders,
+      rowCount,
+      preview,
+      rows: rows ?? preview,
+    };
   };
 
   const runJson = async (): Promise<RunResult> => {
@@ -287,6 +305,7 @@ export const runPipeline = async (
 
     const headersSet = new Set<string>();
     const preview: Data = [];
+    const rows: Data | null = retainRows ? [] : null;
     let previewBytes = 0;
     let rowCount = 0;
     let sentEarlyPreview = false;
@@ -300,6 +319,7 @@ export const runPipeline = async (
         );
       }
       rowCount += 1;
+      rows?.push(row);
       if (
         preview.length < previewLimit &&
         (preview.length === 0 || previewBytes + raw.length <= previewByteLimit)
@@ -312,12 +332,12 @@ export const runPipeline = async (
         sentEarlyPreview = true;
         emitPreview(Array.from(headersSet), preview, rowCount, true);
       }
-    });
+    }, { scanner: scanner ?? undefined });
 
-    for await (const { text, bytes } of decodeUtf8WithSize(source)) {
+    for await (const { text, bytes, hint } of decodeUtf8WithSize(source)) {
       ensureNotAborted();
       bytesProcessed += bytes;
-      if (text.length > 0) firstPass.push(text);
+      if (text.length > 0) firstPass.push(text, hint);
       rowsProcessed = rowCount;
       if (writer.needsFlush()) await writer.flush();
       report(false, "reading");
@@ -367,12 +387,12 @@ export const runPipeline = async (
 
       wroteRow = true;
       rowsWritten += 1;
-    });
+    }, { scanner: scanner ?? undefined });
 
-    for await (const { text, bytes } of decodeUtf8WithSize(source)) {
+    for await (const { text, bytes, hint } of decodeUtf8WithSize(source)) {
       ensureNotAborted();
       bytesProcessed += bytes;
-      if (text.length > 0) secondPass.push(text);
+      if (text.length > 0) secondPass.push(text, hint);
       rowsProcessed = rowsWritten;
       if (writer.needsFlush()) await writer.flush();
       report(false, "writing");
@@ -383,7 +403,7 @@ export const runPipeline = async (
     if (outputJson) writer.write("]");
     await writer.flush();
 
-    return { headers, rowCount, preview };
+    return { headers, rowCount, preview, rows: rows ?? preview };
   };
 
   try {
@@ -401,10 +421,12 @@ export const runPipeline = async (
       headers: result.headers,
       rowCount: result.rowCount,
       preview: result.preview,
+      rows: result.rows,
       output: {
         kind: closed.kind,
         name: closed.name,
         blob: closed.blob,
+        text: closed.text,
         mime: closed.mime || MIME[to],
         extension: to,
         size: closed.size,

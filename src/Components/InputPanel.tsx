@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "rea
 import { Switch } from "antd";
 import type { Settings } from "../Logic/types";
 import type { SupportedLanguage } from "./types";
-import { formatBytes } from "../Logic/streaming/bytes";
+import { formatBytes } from "../Logic/streaming/core/bytes";
 import { FormatPicker } from "./FormatPicker";
 import {
   CheckIcon,

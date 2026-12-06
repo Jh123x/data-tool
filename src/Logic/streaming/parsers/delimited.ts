@@ -7,16 +7,25 @@
  * than the size of the file.
  */
 
+import {
+  FindMode,
+  ScanMode,
+  type SimdChunk,
+  type SimdScanner,
+} from "../simd/simd-scan";
+
 export interface DelimitedParserOptions {
   /** A single character, `,` for CSV and `\t` for TSV. */
   delimiter: string;
   /** Mirrors papaparse's `skipEmptyLines: true`. */
   skipEmptyLines?: boolean;
   onRecord: (fields: string[]) => void;
+  /** Optional SIMD structural scanner. The regex path is the fallback. */
+  scanner?: SimdScanner;
 }
 
 export interface DelimitedParser {
-  push(chunk: string): void;
+  push(chunk: string, hint?: Uint8Array): void;
   end(): void;
 }
 
@@ -38,6 +47,7 @@ export const createDelimitedParser = ({
   delimiter,
   skipEmptyLines = true,
   onRecord,
+  scanner,
 }: DelimitedParserOptions): DelimitedParser => {
   if (delimiter.length !== 1) {
     throw new Error("Delimited input needs a single-character delimiter");
@@ -47,6 +57,7 @@ export const createDelimitedParser = ({
   }
 
   const special = new RegExp(`[${escapeForCharClass(delimiter)}"\\r\\n]`, "g");
+  const delimiterByte = delimiter.charCodeAt(0);
 
   let buffer = "";
   let cursor = 0;
@@ -62,6 +73,37 @@ export const createDelimitedParser = ({
   /** A CR ended the previous chunk, so a leading LF in the next one is a pair. */
   let skipLeadingLf = false;
   let started = false;
+
+  let hintChunk: SimdChunk | null = null;
+  let hintBase = 0;
+  let hintLength = 0;
+  let hintUsable = false;
+
+  const findNextSpecial = (from: number): number => {
+    if (hintUsable && hintChunk) {
+      if (from < hintBase) {
+        special.lastIndex = from;
+        const oldMatch = special.exec(buffer);
+        if (oldMatch && oldMatch.index < hintBase) return oldMatch.index;
+      }
+
+      const local = Math.max(from, hintBase) - hintBase;
+      if (local >= hintLength) return -1;
+
+      const position = hintChunk.find(local, FindMode.Delimited);
+      if (position === -2) {
+        hintUsable = false;
+      } else if (position >= 0) {
+        return hintBase + position;
+      } else {
+        return -1;
+      }
+    }
+
+    special.lastIndex = from;
+    const match = special.exec(buffer);
+    return match ? match.index : -1;
+  };
 
   const emitRecord = (): void => {
     const blank = record.length === 1 && record[0].length === 0;
@@ -84,24 +126,20 @@ export const createDelimitedParser = ({
     return joinField(parts, "");
   };
 
-  const scan = (): void => {
-    special.lastIndex = cursor;
-
+  const scanBuffer = (): void => {
     while (true) {
-      const match = special.exec(buffer);
-      if (match === null) {
+      const index = findNextSpecial(cursor);
+      if (index < 0) {
         cursor = buffer.length;
         break;
       }
 
-      const index = match.index;
       const character = buffer[index];
 
       if (inQuotes) {
         if (character !== '"') {
           // Delimiters and newlines are ordinary text inside a quoted field.
           cursor = index + 1;
-          special.lastIndex = cursor;
           continue;
         }
 
@@ -119,7 +157,6 @@ export const createDelimitedParser = ({
           quotedParts.push(buffer.slice(contentStart, index), '"');
           cursor = index + 2;
           contentStart = cursor;
-          special.lastIndex = cursor;
           continue;
         }
 
@@ -128,7 +165,6 @@ export const createDelimitedParser = ({
         fieldOpen = true;
         cursor = index + 1;
         contentStart = cursor;
-        special.lastIndex = cursor;
         continue;
       }
 
@@ -139,13 +175,11 @@ export const createDelimitedParser = ({
           fieldOpen = true;
           cursor = index + 1;
           contentStart = cursor;
-          special.lastIndex = cursor;
           continue;
         }
 
         // A quote inside an unquoted field is kept as a literal character.
         cursor = index + 1;
-        special.lastIndex = cursor;
         continue;
       }
 
@@ -156,7 +190,6 @@ export const createDelimitedParser = ({
         parts = null;
         fieldOpen = true;
         cursor = fieldStart;
-        special.lastIndex = cursor;
         continue;
       }
 
@@ -182,7 +215,6 @@ export const createDelimitedParser = ({
       contentStart = fieldStart;
       parts = null;
       cursor = fieldStart;
-      special.lastIndex = cursor;
     }
 
     if (fieldStart > 0) {
@@ -199,11 +231,14 @@ export const createDelimitedParser = ({
   };
 
   return {
-    push(chunk: string): void {
+    push(chunk: string, hint?: Uint8Array): void {
       if (chunk.length === 0) return;
 
       if (skipLeadingLf) {
-        if (chunk.charCodeAt(0) === LF) chunk = chunk.slice(1);
+        if (chunk.charCodeAt(0) === LF) {
+          chunk = chunk.slice(1);
+          hint = hint?.subarray(1);
+        }
         skipLeadingLf = false;
         if (chunk.length === 0) return;
       }
@@ -212,12 +247,33 @@ export const createDelimitedParser = ({
         started = true;
         if (chunk.charCodeAt(0) === BOM) {
           chunk = chunk.slice(1);
+          hint = hint?.subarray(1);
           if (chunk.length === 0) return;
         }
       }
 
+      const base = buffer.length;
       buffer += chunk;
-      scan();
+
+      hintChunk = null;
+      hintUsable = false;
+      hintBase = base;
+      hintLength = chunk.length;
+
+      if (
+        scanner &&
+        hint &&
+        hint.length === chunk.length &&
+        chunk.length > 0
+      ) {
+        hintChunk = scanner.prepare(hint, delimiterByte, ScanMode.Delimited);
+        hintUsable = hintChunk !== null;
+      }
+
+      scanBuffer();
+
+      hintChunk = null;
+      hintUsable = false;
     },
 
     end(): void {

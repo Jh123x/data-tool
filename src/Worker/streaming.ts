@@ -1,9 +1,13 @@
-import { runPipeline } from "../Logic/streaming/pipeline";
-import { createOutputSink } from "../Logic/streaming/sinks";
+import { runPipeline } from "../Logic/streaming/runtime/pipeline";
+import {
+  createMemorySink,
+  createOutputSink,
+} from "../Logic/streaming/runtime/sinks";
 import type {
-  LargeJobRequest,
-  LargeJobResponse,
-} from "../Logic/streaming/protocol";
+  StreamingJobRequest,
+  StreamingJobResponse,
+  StreamingSource,
+} from "../Logic/streaming/runtime/protocol";
 import { SupportedLanguage } from "../Components/types";
 
 const MIME: Record<SupportedLanguage, string> = {
@@ -15,11 +19,25 @@ const MIME: Record<SupportedLanguage, string> = {
 let controller: AbortController | null = null;
 let running = false;
 
-const post = (message: LargeJobResponse): void => {
+const post = (message: StreamingJobResponse): void => {
   self.postMessage(message);
 };
 
-const handle = async (request: LargeJobRequest): Promise<void> => {
+const toByteSource = (source: StreamingSource) => {
+  if (source.bytes) {
+    const bytes = new Uint8Array(source.bytes);
+    return {
+      size: bytes.byteLength,
+      stream: async function* () {
+        yield bytes;
+      },
+    };
+  }
+  if (source.file) return source.file;
+  throw new Error("No input source");
+};
+
+const handle = async (request: StreamingJobRequest): Promise<void> => {
   if (request.type === "cancel") {
     controller?.abort();
     return;
@@ -34,22 +52,26 @@ const handle = async (request: LargeJobRequest): Promise<void> => {
   controller = new AbortController();
 
   try {
-    const { sink, streamingToDisk } = await createOutputSink(
-      request.to,
-      MIME[request.to],
-    );
+    const { sink, streamingToDisk } =
+      request.outputMode === "memory"
+        ? {
+            sink: createMemorySink(MIME[request.to]),
+            streamingToDisk: false,
+          }
+        : await createOutputSink(request.to, MIME[request.to]);
 
     if (sink.name) {
       post({ type: "output-started", name: sink.name });
     }
 
     const result = await runPipeline({
-      source: request.file,
+      source: toByteSource(request.source),
       from: request.from,
       to: request.to,
       sink,
       signal: controller.signal,
       previewRows: request.previewRows,
+      retainRows: request.retainRows,
       onProgress: (progress) => post({ type: "progress", progress }),
       onPreview: (preview) => post({ type: "preview", preview }),
     });
@@ -60,6 +82,7 @@ const handle = async (request: LargeJobRequest): Promise<void> => {
         headers: result.headers,
         rowCount: result.rowCount,
         preview: result.preview,
+        rows: result.rows,
         output: result.output,
         streamingToDisk,
       },
@@ -80,6 +103,6 @@ const handle = async (request: LargeJobRequest): Promise<void> => {
   }
 };
 
-self.onmessage = (event: MessageEvent<LargeJobRequest>): void => {
+self.onmessage = (event: MessageEvent<StreamingJobRequest>): void => {
   void handle(event.data);
 };

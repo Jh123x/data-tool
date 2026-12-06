@@ -7,12 +7,24 @@
  * is only materialised when it is complete, then immediately released.
  */
 
+import {
+  FindMode,
+  ScanMode,
+  type SimdChunk,
+  type SimdScanner,
+} from "../simd/simd-scan";
+
 type ParserState = "start" | "before" | "after" | "element" | "done";
 type ElementKind = "structure" | "string" | "primitive";
 
 export interface JsonArrayParser {
-  push(chunk: string): void;
+  push(chunk: string, hint?: Uint8Array): void;
   end(): void;
+}
+
+export interface JsonArrayParserOptions {
+  /** Optional SIMD structural scanner. The character loop is the fallback. */
+  scanner?: SimdScanner;
 }
 
 const isWhitespace = (code: number): boolean =>
@@ -22,7 +34,9 @@ const unexpectedEnd = (): Error => new Error("Unexpected end of JSON input");
 
 export const createJsonArrayParser = (
   onElement: (raw: string) => void,
+  options: JsonArrayParserOptions = {},
 ): JsonArrayParser => {
+  const scanner = options.scanner;
   let buffer = "";
   let cursor = 0;
   let elementStart = -1;
@@ -34,6 +48,52 @@ export const createJsonArrayParser = (
   let hasContent = false;
   /** True only after `[`, false after `,` so `[1,]` is rejected. */
   let mayClose = true;
+
+  let hintChunk: SimdChunk | null = null;
+  let hintBase = 0;
+  let hintLength = 0;
+  let hintUsable = false;
+
+  const currentFindMode = (): FindMode | null => {
+    if (state !== "element") return null;
+    if (kind === "primitive") return FindMode.JsonPrimitive;
+    if (kind === "string") return FindMode.JsonString;
+    return inString ? FindMode.JsonString : FindMode.JsonStructure;
+  };
+
+  /**
+   * Jumps the cursor to the next structural character in the current chunk.
+   * Returns true when the cursor moved (or reached the end), false when the
+   * character loop should process the current character.
+   */
+  const fastForward = (): boolean => {
+    if (!hintUsable || !hintChunk) return false;
+    // The character after a backslash must be consumed even when it is not a
+    // structural byte; skipping it would leave `escaped` set.
+    if (escaped) return false;
+    if (cursor < hintBase) return false;
+
+    const local = cursor - hintBase;
+    if (local >= hintLength) return false;
+
+    const mode = currentFindMode();
+    if (mode === null) return false;
+
+    const position = hintChunk.find(local, mode);
+    if (position === -2) {
+      hintUsable = false;
+      return false;
+    }
+    if (position < 0) {
+      cursor = buffer.length;
+      return true;
+    }
+    if (position > local) {
+      cursor = hintBase + position;
+      return false;
+    }
+    return false;
+  };
 
   const emit = (end: number): void => {
     const raw = buffer.slice(elementStart, end).trim();
@@ -47,6 +107,7 @@ export const createJsonArrayParser = (
 
   const scan = (): void => {
     while (cursor < buffer.length) {
+      if (fastForward()) continue;
       const character = buffer[cursor];
       const code = buffer.charCodeAt(cursor);
 
@@ -214,10 +275,33 @@ export const createJsonArrayParser = (
   };
 
   return {
-    push(chunk: string): void {
+    push(chunk: string, hint?: Uint8Array): void {
       if (chunk.length === 0) return;
+
+      const base = buffer.length;
       buffer += chunk;
+
+      hintChunk = null;
+      hintUsable = false;
+      hintBase = base;
+      hintLength = chunk.length;
+
+      if (
+        scanner &&
+        hint &&
+        hint.length === chunk.length &&
+        chunk.length > 0 &&
+        chunk.charCodeAt(0) !== 0xfeff
+      ) {
+        hintChunk = scanner.prepare(hint, 0, ScanMode.Json);
+        hintUsable = hintChunk !== null;
+      }
+
       scan();
+
+
+      hintChunk = null;
+      hintUsable = false;
     },
 
     end(): void {

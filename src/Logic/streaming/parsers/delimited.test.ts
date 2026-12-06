@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { parse } from "papaparse";
+import { parse, unparse } from "papaparse";
 import {
   createDelimitedParser,
   type DelimitedParser,
 } from "./delimited";
-import { normalizeHeaders } from "./headers";
+import { normalizeHeaders } from "../core/headers";
+import { loadSimdScanner, type SimdScanner } from "../simd/simd-scan";
 
 const parseAll = (
   input: string,
@@ -44,6 +45,30 @@ const parserAtEverySplit = (input: string, delimiter = ","): void => {
 
     expect(records).toEqual(parseAll(input, delimiter));
   }
+};
+
+const parseWithHints = (
+  input: string,
+  scanner: SimdScanner,
+  delimiter = ",",
+  chunkSize = 1,
+): string[][] => {
+  const records: string[][] = [];
+  const parser = createDelimitedParser({
+    delimiter,
+    scanner,
+    onRecord: (record) => records.push(record),
+  });
+
+  const characters = Array.from(input);
+  for (let index = 0; index < characters.length; index += chunkSize) {
+    const chunk = characters.slice(index, index + chunkSize).join("");
+    const bytes = new TextEncoder().encode(chunk);
+    const hint = bytes.length === chunk.length ? bytes : undefined;
+    parser.push(chunk, hint);
+  }
+  parser.end();
+  return records;
 };
 
 describe("createDelimitedParser", () => {
@@ -183,6 +208,128 @@ describe("createDelimitedParser", () => {
     });
     parser.push('a,b\n1,"unterminated');
     expect(() => parser.end()).toThrow("Quoted field unterminated");
+  });
+
+  test("produces the same records with SIMD hints", async () => {
+    const scanner = await loadSimdScanner();
+    if (!scanner) throw new Error("SIMD scanner unavailable");
+
+    const cases = [
+      "a,b,c\r\n1,2,3\r\n",
+      'name,note\r\nAmara,"line1\nline2"\r\nKenji,"he said ""hi"""\r\n',
+      "a,b,c,d\n1,,3,\n",
+      "a\tb\n1\t2\n",
+    ];
+
+    for (const input of cases) {
+      for (const delimiter of [",", "\t"]) {
+        if (!input.includes(delimiter)) continue;
+        for (const chunkSize of [1, 2, 5, 13, 64]) {
+          expect(parseWithHints(input, scanner, delimiter, chunkSize)).toEqual(
+            parseAll(input, delimiter),
+          );
+        }
+      }
+    }
+  });
+
+  test("uses the SIMD scanner when hints are available", async () => {
+    const scanner = await loadSimdScanner();
+    if (!scanner) throw new Error("SIMD scanner unavailable");
+
+    let prepared = 0;
+    const wrapped: SimdScanner = {
+      prepare: (...args) => {
+        prepared += 1;
+        return scanner.prepare(...args);
+      },
+    };
+
+    expect(parseWithHints("a,b\r\n1,2\r\n", wrapped, ",", 3)).toEqual([
+      ["a", "b"],
+      ["1", "2"],
+    ]);
+    expect(prepared).toBeGreaterThan(0);
+  });
+
+  test("falls back to the string scanner when SIMD cannot prepare a chunk", async () => {
+    const scanner = await loadSimdScanner();
+    if (!scanner) throw new Error("SIMD scanner unavailable");
+
+    const failing: SimdScanner = {
+      prepare: () => null,
+    };
+    const input = 'a,b\r\n1,"line\nwith, comma"\r\n';
+    expect(parseWithHints(input, failing, ",", 2)).toEqual(
+      parseAll(input),
+    );
+  });
+
+  test("handles a hint that points at non-ASCII data", async () => {
+    const scanner = await loadSimdScanner();
+    if (!scanner) throw new Error("SIMD scanner unavailable");
+
+    const records: string[][] = [];
+    const parser = createDelimitedParser({
+      delimiter: ",",
+      scanner,
+      onRecord: (record) => records.push(record),
+    });
+
+    // The hint is deliberately not the real chunk bytes: the scanner must
+    // report a non-ASCII fallback and the parser must still use the text.
+    const chunk = 'a,b\r\n1,"héllo, 世界"\r\n';
+    parser.push(chunk, new Uint8Array(chunk.length).fill(0xe9));
+    parser.end();
+
+    expect(records).toEqual(parseAll(chunk));
+  });
+
+  test("round-trips random papaparse output with and without SIMD", async () => {
+    const scanner = await loadSimdScanner();
+    if (!scanner) throw new Error("SIMD scanner unavailable");
+
+    const values = [
+      "plain",
+      "x,y",
+      'he said "hi"',
+      "line1\nline2",
+      "line1\r\nline2",
+      "",
+      " leading",
+      "trail ",
+      "café",
+      "emoji 🎉",
+    ];
+    const headers = ["a", "b", "c", "d"];
+    let random = 987654321;
+    const next = (): number => {
+      random = (1103515245 * random + 12345) & 0x7fffffff;
+      return random;
+    };
+
+    for (let iteration = 0; iteration < 30; iteration += 1) {
+      const rows = Array.from({ length: 1 + (next() % 8) }, () =>
+        Object.fromEntries(
+          headers.map((header) => [header, values[next() % values.length]]),
+        ),
+      );
+      const input = unparse(rows, {
+        delimiter: ",",
+        header: true,
+        newline: "\r\n",
+      });
+      const expected = parse<string[]>(input, {
+        delimiter: ",",
+        header: false,
+        skipEmptyLines: true,
+      }).data;
+
+      for (const chunkSize of [1, 2, 7, 64]) {
+        expect(parseAll(input, ",", chunkSize)).toEqual(expected);
+        expect(parseWithHints(input, scanner, ",", chunkSize)).toEqual(expected);
+      }
+    }
   });
 
   test("supports a very large quoted field split across chunks", () => {

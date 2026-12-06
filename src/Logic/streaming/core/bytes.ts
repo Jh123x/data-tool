@@ -49,15 +49,31 @@ export async function* decodeUtf8(
  */
 export async function* decodeUtf8WithSize(
   source: ByteSource,
-): AsyncGenerator<{ text: string; bytes: number }> {
-  const decoder = new TextDecoder("utf-8");
-  for await (const chunk of iterateBytes(source.stream())) {
-    const text = decoder.decode(chunk, { stream: true });
-    if (text.length > 0) {
-      yield { text, bytes: chunk.byteLength };
-    } else {
-      yield { text: "", bytes: chunk.byteLength };
+): AsyncGenerator<{ text: string; bytes: number; hint?: Uint8Array }> {
+  const stream = source.stream?.();
+
+  if (!stream) {
+    if (!source.arrayBuffer) {
+      throw new Error("This source cannot be read");
     }
+
+    const buffer = await source.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const text = new TextDecoder("utf-8").decode(bytes);
+    const hint = text.length === bytes.byteLength ? bytes : undefined;
+    yield { text, bytes: bytes.byteLength, hint };
+    return;
+  }
+
+  const decoder = new TextDecoder("utf-8");
+  for await (const chunk of iterateBytes(stream)) {
+    const text = decoder.decode(chunk, { stream: true });
+    // ASCII chunks have one UTF-16 code unit per byte, so byte offsets from
+    // the SIMD scanner can be used directly as string indices. Non-ASCII
+    // chunks are left without a hint and use the character fallback.
+    const hint =
+      text.length === chunk.byteLength ? chunk : undefined;
+    yield { text, bytes: chunk.byteLength, hint };
   }
   const tail = decoder.decode();
   if (tail.length > 0) yield { text: tail, bytes: 0 };

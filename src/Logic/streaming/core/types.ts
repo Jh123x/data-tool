@@ -1,4 +1,4 @@
-import type { Data, SupportedLanguage } from "../../Components/types";
+import type { Data, SupportedLanguage } from "../../../Components/types";
 
 /**
  * A source of bytes that can be read more than once (for example a File or a
@@ -7,7 +7,9 @@ import type { Data, SupportedLanguage } from "../../Components/types";
  */
 export interface ByteSource {
   readonly size: number;
-  stream(): AsyncIterable<Uint8Array> | ReadableStream<Uint8Array>;
+  stream?(): AsyncIterable<Uint8Array> | ReadableStream<Uint8Array>;
+  /** Fallback for environments without File.stream() (for example jsdom). */
+  arrayBuffer?(): Promise<ArrayBuffer>;
 }
 
 export type JobPhase = "reading" | "writing" | "done";
@@ -51,6 +53,8 @@ export interface OutputDescriptor {
   size: number;
   /** Present for the in-memory fallback. */
   blob?: Blob;
+  /** Present for in-memory output; avoids Blob.readText() gaps in tests. */
+  text?: string;
 }
 
 export interface SinkCloseResult {
@@ -59,6 +63,7 @@ export interface SinkCloseResult {
   blob?: Blob;
   size: number;
   mime: string;
+  text?: string;
 }
 
 export interface OutputSink {
@@ -82,15 +87,22 @@ export interface PipelineOptions {
   previewBytes?: number;
   /** Number of rows that triggers an early preview. Defaults to 12. */
   earlyPreviewRows?: number;
+  /** Retain every parsed row in `rows` instead of only the bounded preview. */
+  retainRows?: boolean;
   onProgress?: (progress: JobProgress) => void;
   onPreview?: (preview: PreviewSnapshot) => void;
   /** Injectable clock for deterministic tests. */
   now?: () => number;
+  /** Set to false to force the JavaScript scanner fallback. */
+  simd?: boolean;
 }
 
 export interface PipelineResult {
   headers: string[];
   rowCount: number;
+  /** Bounded preview, suitable for huge inputs. */
   preview: Data;
+  /** Every row when `retainRows` is set, otherwise the bounded preview. */
+  rows: Data;
   output: OutputDescriptor;
 }
