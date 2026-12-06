@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 /**
- * End-to-end check for the large-file path in a real browser.
+ * End-to-end check for the streaming pipeline in a real browser.
  *
  * Prerequisites:
  *   1. `npm run build && npx vite preview --port 4173`
  *   2. Headless Chrome with `--remote-debugging-port=9222`
  *
  * Usage:
- *   E2E_FILE=/tmp/data-tool-e2e/input.csv node scripts/e2e-large.mjs
+ *   E2E_FILE=/tmp/data-tool-e2e/input.csv node scripts/e2e-streaming.mjs
  *
- * It uploads the file through the real <input type="file">, waits for the
- * worker/OPFS pipeline, checks the preview and output file, measures main-thread
- * responsiveness and JS heap, then exercises the download button.
+ * E2E_MODE=small checks the in-memory path; the default checks the large-file
+ * OPFS path. It uploads through the real <input type="file">, waits for the
+ * worker, checks the preview and output, measures main-thread responsiveness
+ * and JS heap, then exercises the download button.
  */
 import { mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +22,7 @@ const cdpBase = process.env.E2E_CDP ?? "http://127.0.0.1:9222";
 const pageUrl = process.env.E2E_URL ?? "http://localhost:4173/";
 const filePath = resolve(process.env.E2E_FILE ?? "");
 const timeoutMs = Number(process.env.E2E_TIMEOUT_MS ?? "600000");
+const mode = process.env.E2E_MODE ?? "large";
 
 if (!process.env.E2E_FILE) {
   console.error("Set E2E_FILE to a large input file");
@@ -158,15 +160,20 @@ const readState = () =>
   evaluate(`(() => {
     const query = (selector) => document.querySelector(selector);
     const buttons = [...document.querySelectorAll("button")];
-    const download = buttons.find((button) => /Download (CSV|JSON|TSV)/i.test(button.textContent || ""));
+    const download = buttons.find((button) => /^Download/i.test(button.textContent || ""));
+    const copy = buttons.find((button) => /^Copy (CSV|JSON|TSV)/i.test(button.textContent || ""));
+    const textarea = query(".editor__input");
     return {
       large: !!query(".editor__large"),
+      textareaLength: textarea ? textarea.value.length : 0,
+      preview: !!query(".preview-table"),
+      copyDisabled: copy ? copy.disabled : null,
       fileName: query(".editor__large-copy strong")?.textContent ?? null,
-      phase: query(".large-job__phase")?.textContent ?? null,
-      percent: query(".large-job__percent")?.textContent ?? null,
-      stats: query(".large-job__stats")?.innerText ?? null,
+      phase: query(".stream-progress__phase")?.textContent ?? null,
+      percent: query(".stream-progress__percent")?.textContent ?? null,
+      stats: query(".stream-progress__stats")?.innerText ?? null,
       foot: query(".preview__foot")?.innerText ?? null,
-      note: query(".large-job__note")?.textContent ?? null,
+      note: query(".stream-progress__note")?.textContent ?? null,
       error: query(".output-state__message")?.textContent ?? null,
       downloadDisabled: download ? download.disabled : null,
       heartbeat: window.__e2eHeartbeat
@@ -197,7 +204,9 @@ const waitUntilDone = async (start) => {
       throw new Error(`conversion error: ${state.error}`);
     }
 
-    if (state.downloadDisabled === false || state.phase === "Finished") {
+    if (mode === "small") {
+      if (state.preview && state.copyDisabled === false) return state;
+    } else if (state.downloadDisabled === false || state.phase === "Finished") {
       return state;
     }
 
@@ -212,7 +221,7 @@ const waitUntilDone = async (start) => {
 let state = await waitUntilDone(startedAt);
 const firstPassMs = Date.now() - startedAt;
 
-const switchTo = process.env.E2E_SWITCH_TO;
+const switchTo = mode === "small" ? undefined : process.env.E2E_SWITCH_TO;
 if (switchTo) {
   const target = switchTo.toUpperCase();
   const clicked = await evaluate(`(() => {
@@ -286,7 +295,7 @@ try {
 
 await evaluate(`(() => {
   const button = [...document.querySelectorAll("button")].find((candidate) =>
-    /Download (CSV|JSON|TSV)/i.test(candidate.textContent || ""),
+    /^Download/i.test(candidate.textContent || ""),
   );
   if (button) button.click();
   return true;
@@ -301,6 +310,7 @@ const downloads = readdirSync(downloadDir).map((name) => ({
 console.log(
   JSON.stringify(
     {
+      mode,
       totalMs,
       throughputMbPerSecond: (fileSize / 1024 / 1024) / (totalMs / 1000),
       state,
