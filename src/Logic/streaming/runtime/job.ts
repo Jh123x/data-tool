@@ -24,8 +24,6 @@ export interface StreamingJobState {
   sourceFile: File | null;
   from: SupportedLanguage;
   profile: SourceProfile;
-  /** False when the browser buffered output in memory instead of OPFS. */
-  streamingToDisk: boolean;
   error: string | null;
 }
 
@@ -49,7 +47,6 @@ export const createStreamingJobState = (): StreamingJobState => ({
   sourceFile: null,
   from: SupportedLanguage.csv,
   profile: getSourceProfile(0),
-  streamingToDisk: true,
   error: null,
 });
 

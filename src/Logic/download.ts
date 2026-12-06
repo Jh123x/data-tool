@@ -1,4 +1,6 @@
+import { mimeFor } from "./streaming/core/mime";
 import type { OutputDescriptor } from "./streaming/core/types";
+import type { SupportedLanguage } from "../Components/types";
 
 interface StorageLike {
   getDirectory?: () => Promise<FileSystemDirectoryHandle>;
@@ -55,26 +57,15 @@ const triggerDownload = (blob: Blob, fileName: string): void => {
   window.setTimeout(() => window.URL.revokeObjectURL(url), 5 * 60 * 1000);
 };
 
-export const downloadBlob = (blob: Blob, fileName: string): void => {
-  triggerDownload(blob, fileName);
-};
-
-export default function DownloadAsFile(
-  fileType: string,
+export const downloadTextFile = (
+  fileType: SupportedLanguage,
   fileName: string,
   fileContents: string,
-) {
+): void => {
   if (fileContents.length === 0) return;
-  const mimeTypes: Record<string, string> = {
-    json: "application/json",
-    csv: "text/csv",
-    tsv: "text/tab-separated-values",
-  };
-  const blob = new Blob([fileContents], {
-    type: mimeTypes[fileType] ?? "text/plain",
-  });
+  const blob = new Blob([fileContents], { type: mimeFor(fileType) });
   triggerDownload(blob, `${fileName}.${fileType}`);
-}
+};
 
 /**
  * Hands an already-converted large output to the browser. OPFS files are

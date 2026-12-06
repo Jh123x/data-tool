@@ -43,11 +43,16 @@ const VIDEO_ASSETS = [
 
 const MAIN_SCREENSHOT_SOURCES = [
   "index.html",
+  "vite.config.js",
   "src/App.tsx",
   "src/index.tsx",
   "src/styles.css",
   "src/theme.ts",
+  "src/Logic/auto_detect_format.ts",
+  "src/Logic/resolver.ts",
   "src/Logic/samples.ts",
+  "src/Logic/storage.ts",
+  "src/Logic/user_settings.ts",
   ...COMPONENT_FILES,
 ];
 
@@ -191,7 +196,7 @@ export function updateVideoManifest() {
   writeManifest(manifest);
 }
 
-function updateScreenshotSection(key, sources, asset, hint) {
+function updateScreenshotSection(key, sources, asset) {
   const manifest = readManifest();
   manifest.screenshots ??= {};
   manifest.screenshots[key] = {
@@ -199,24 +204,21 @@ function updateScreenshotSection(key, sources, asset, hint) {
     assets: { [asset]: hashFile(asset) },
   };
   writeManifest(manifest);
-  return hint;
 }
 
 export function updateMainScreenshotManifest() {
-  return updateScreenshotSection(
+  updateScreenshotSection(
     "main",
     MAIN_SCREENSHOT_SOURCES,
     MAIN_SCREENSHOT,
-    HINTS.mainScreenshot,
   );
 }
 
 export function updateVideoGuidesScreenshotManifest() {
-  return updateScreenshotSection(
+  updateScreenshotSection(
     "videoGuides",
     VIDEO_GUIDES_SCREENSHOT_SOURCES,
     VIDEO_GUIDES_SCREENSHOT,
-    HINTS.videoGuidesScreenshot,
   );
 }
 

@@ -133,8 +133,6 @@ export const createOpfsSink = async (
 export const createOutputSink = async (
   extension: string,
   mime: string,
-): Promise<{ sink: OutputSink; streamingToDisk: boolean }> => {
-  const opfs = await createOpfsSink(extension, mime);
-  if (opfs) return { sink: opfs, streamingToDisk: true };
-  return { sink: createMemorySink(mime), streamingToDisk: false };
+): Promise<OutputSink> => {
+  return (await createOpfsSink(extension, mime)) ?? createMemorySink(mime);
 };

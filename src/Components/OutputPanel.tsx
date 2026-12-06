@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "antd";
 import type { NotificationInstance } from "antd/es/notification/interface";
 import type { Settings } from "../Logic/types";
@@ -8,7 +8,10 @@ import type {
   ConversionState,
   StreamingJobState,
 } from "../Logic/streaming/runtime/job";
-import type { OutputDescriptor } from "../Logic/streaming/core/types";
+import type {
+  JobProgress,
+  OutputDescriptor,
+} from "../Logic/streaming/core/types";
 import {
   formatBytes,
   formatDuration,
@@ -49,32 +52,19 @@ interface OutputPanelProps {
 }
 
 const StreamingProgress = ({
-  job,
+  progress,
+  rowCount,
   formatLabel,
 }: {
-  job: StreamingJobState;
+  progress: JobProgress | null;
+  rowCount: number;
   formatLabel: string;
 }) => {
-  const progress = job.progress;
-  const done = job.status === "done";
-  const percent = done
-    ? 100
-    : Math.round((progress?.fraction ?? 0) * 100);
+  const percent = Math.round((progress?.fraction ?? 0) * 100);
   const totalWorkBytes =
     (progress?.passes ?? 1) * (progress?.totalBytes ?? 0);
-  const outputSize = job.output?.size ?? progress?.outputBytes ?? 0;
-  const rowCount = job.preview?.rowCount ?? 0;
-
-  const phaseLabel =
-    job.status === "error"
-      ? "Stopped"
-      : job.status === "cancelled"
-        ? "Cancelled"
-        : done
-          ? "Finished"
-          : progress?.phase === "writing"
-            ? "Converting"
-            : "Reading";
+  const outputSize = progress?.outputBytes ?? 0;
+  const phaseLabel = progress?.phase === "writing" ? "Converting" : "Reading";
 
   return (
     <div className="stream-progress" role="status" aria-live="polite">
@@ -93,10 +83,10 @@ const StreamingProgress = ({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        aria-label="Conversion progress"
+        aria-label="Processing progress"
       >
         <span
-          className={`stream-progress__fill${done ? " is-done" : ""}`}
+          className="stream-progress__fill"
           style={{ width: `${percent}%` }}
         />
       </div>
@@ -107,18 +97,12 @@ const StreamingProgress = ({
             : "Preparing…"}
         </span>
         <span>{formatRate(progress?.bytesPerSecond ?? 0)}</span>
-        <span>ETA {done ? "0s" : formatDuration(progress?.etaMs ?? null)}</span>
+        <span>ETA {formatDuration(progress?.etaMs ?? null)}</span>
         <span>{rowCount.toLocaleString()} rows</span>
         <span>{formatBytes(outputSize)} {formatLabel}</span>
       </div>
       <p className="stream-progress__note">
-        {done
-          ? job.streamingToDisk
-            ? "Converted on disk. The whole result was never held in memory."
-            : "Converted in memory because this browser blocked on-disk streaming."
-          : job.profile.streamOutput
-            ? "Streaming the file in chunks — the preview stays available."
-            : "Serialising the retained rows — the input is not re-read."}
+        Streaming the file in chunks — the preview stays available.
       </p>
     </div>
   );
@@ -140,43 +124,52 @@ export const OutputPanel = ({
   onRetryParse,
   onRetryConversion,
 }: OutputPanelProps) => {
-  const [formatted, setFormatted] = useState<string | null>(null);
+  const [blobText, setBlobText] = useState<{
+    blob: Blob;
+    text: string;
+  } | null>(null);
   const [showCode, setShowCode] = useState(false);
   const formatLabel = toLang.language.toUpperCase();
 
   useEffect(() => {
     setShowCode(false);
 
-    if (!activeOutput || streamOutput) {
-      setFormatted(null);
-      return;
-    }
-
-    if (typeof activeOutput.text === "string") {
-      setFormatted(toLang.Prettify(activeOutput.text));
+    if (
+      !activeOutput ||
+      streamOutput ||
+      typeof activeOutput.text === "string" ||
+      !activeOutput.blob
+    ) {
+      setBlobText(null);
       return;
     }
 
     const blob = activeOutput.blob;
-    if (!blob) {
-      setFormatted(null);
-      return;
-    }
-
     let cancelled = false;
-    setFormatted(null);
+    setBlobText(null);
     void readBlobText(blob)
       .then((text) => {
-        if (!cancelled) setFormatted(toLang.Prettify(text));
+        if (!cancelled) setBlobText({ blob, text });
       })
       .catch(() => {
-        if (!cancelled) setFormatted(null);
+        if (!cancelled) setBlobText(null);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [activeOutput, streamOutput, toLang]);
+  }, [activeOutput, streamOutput]);
+
+  const formatted = useMemo(() => {
+    if (!activeOutput || streamOutput) return null;
+    if (typeof activeOutput.text === "string") {
+      return toLang.Prettify(activeOutput.text);
+    }
+    if (!activeOutput.blob || blobText?.blob !== activeOutput.blob) {
+      return null;
+    }
+    return toLang.Prettify(blobText.text);
+  }, [activeOutput, blobText, streamOutput, toLang]);
 
   const rows =
     job?.status === "done"
@@ -192,18 +185,12 @@ export const OutputPanel = ({
   const busy = jobRunning || conversionRunning || isPending;
   const showRows = rows.length > 0;
 
-  const progressJob: StreamingJobState | null = job
-    ? jobRunning
-      ? job
-      : streamOutput && conversionRunning
-        ? {
-            ...job,
-            status: "running",
-            progress: conversion.progress,
-            output: null,
-          }
-        : null
-    : null;
+  const progress = jobRunning
+    ? job.progress
+    : conversionRunning
+      ? conversion.progress
+      : null;
+  const showProgress = streamOutput && (jobRunning || conversionRunning);
 
   const handleCopy = async () => {
     if (!formatted) return;
@@ -289,7 +276,11 @@ export const OutputPanel = ({
               : conversionRunning
                 ? "Converting your data"
                 : jobDone
-                  ? `Converted ${rowCount} rows to ${formatLabel}`
+                  ? activeOutput
+                    ? `Converted ${rowCount} rows to ${formatLabel}`
+                    : streamOutput
+                      ? `Preview ready for ${formatLabel}. Download to convert.`
+                      : `Preview ready for ${formatLabel}.`
                   : ""}
           </span>
 
@@ -300,8 +291,12 @@ export const OutputPanel = ({
             format={toLang.language}
           />
 
-          {progressJob && streamOutput && (
-            <StreamingProgress job={progressJob} formatLabel={formatLabel} />
+          {showProgress && (
+            <StreamingProgress
+              progress={progress}
+              rowCount={rowCount}
+              formatLabel={formatLabel}
+            />
           )}
 
           {conversionError && (

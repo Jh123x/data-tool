@@ -21,11 +21,16 @@
     "main": {
       "sources": {
         "index.html": "7455621d123463e04c0ff6d37710e7e0a73785665121a301222b1e68a476a7b2",
-        "src/App.tsx": "83f3799c80c430aab3737d8401e09672f53130fece9b5a9c4b07f82c025ea4b8",
+        "vite.config.js": "076c21c4893ecbd3eea9d325714f2dc16fe18d95d19c9c5137b0ff9ea6572207",
+        "src/App.tsx": "855701f047ea229793b65dca0df64d7d6a6ee753030f986e0a781fcc5817b779",
         "src/index.tsx": "2ffa2ba051fade89b81f01b98873e9de8aa97e497e9fe7f04eb47f33bc57c350",
-        "src/styles.css": "6ea2164d6eec3c0b4c1d489defa427221ebfb4809a81f2ef82fb28d3bb187469",
+        "src/styles.css": "de66f2547121f661ca1ce9c9a8e02949ffd018eb1a434cf8427e5c8d1fbeab50",
         "src/theme.ts": "146ed4b6c4b7815a279afc96d8ed67712e9844d806e8b46cc6548d38ea622c43",
+        "src/Logic/auto_detect_format.ts": "9bdf3a9d9cb249c25b66814f5cb38a293d65c0d98d23a47e4c2a9e1651e909d5",
+        "src/Logic/resolver.ts": "3a5c6b9a987571d88f1a86291ec4b8c1f47caa0c88a9c8eb079620e3eeb7cfb0",
         "src/Logic/samples.ts": "64780a14551728740a6d2311eb7263fbf93cad65754a92f222494cd32280ab33",
+        "src/Logic/storage.ts": "198e60cf27b692ded473ad77a244d68db0a2b6e9629265ea2eb4380ca7581dfe",
+        "src/Logic/user_settings.ts": "002daac88076cac06a60785cb3ceab0d18a3051887278d66a5aa88d9a1bec844",
         "src/Components/DataPreview.tsx": "ea6381ffc64c22fff8a8eb4a7e359951fc2750ceda3956cce4c5b4cdfbeb23fb",
         "src/Components/FormatPicker.tsx": "80d8b1536289cbdd7128e97c7214e390c66cfc6a163ddd83ff490dd3865d00f6",
         "src/Components/FormattedCode.tsx": "91ef557f41ef484a90007061b1f723dd53819d98a7007b8eec58f5a17ff44cbd",
@@ -35,7 +40,7 @@
         "src/Components/Icons.tsx": "d6dee3de47955ad155592e180b84206b6efd5e8789330c61a0ef94e8657bab91",
         "src/Components/InputPanel.tsx": "9b6396b282e5788be548bf3775ab6a1af8700165ff500b5f752b3b891bdffde9",
         "src/Components/Loading.tsx": "80eb90a7f8082ddd37be22ccedf79b4154035ec933f52a83898815fc5f3ff4f3",
-        "src/Components/OutputPanel.tsx": "5897521ab28ef4363c3be4806f1a0e5c4df2335164fbedc1d3d56fa3fece6f6e",
+        "src/Components/OutputPanel.tsx": "ab59e13d3a5fb46bce50ae75fa791695159fdda362c299f18fbb1975a62d14c9",
         "src/Components/SampleChips.tsx": "21298d023f435c31d741e71d4821d4caa97188d9d3d496564ee2a94528bca895",
         "src/Components/TrustStrip.tsx": "edf6e6d33824f949c4cea94eb274ab385ec8ec17f089f2f5af61b8b0f758755e"
       },
@@ -47,13 +52,13 @@
       "sources": {
         "src/Components/VideoGuidesSection.tsx": "16277964af1bbcceeda936ad80803d9cdfcc8a36ae60cb92376d1e67700faa6f",
         "src/content/videos.json": "80bc57e87108698e594d85ec2888f40a07c47bea4c6250353c640a6c8e31f5d3",
-        "src/styles.css": "6ea2164d6eec3c0b4c1d489defa427221ebfb4809a81f2ef82fb28d3bb187469",
+        "src/styles.css": "de66f2547121f661ca1ce9c9a8e02949ffd018eb1a434cf8427e5c8d1fbeab50",
         "public/videos/json-to-csv-poster.jpg": "f7785b8fdde8579818e17ec7f8c31633e9adefaca7de76ff247dde2f78c96134",
         "public/videos/csv-to-json-poster.jpg": "792444cbe2097809cd75e7efd096bd93d1dcf3caec3a50aa727fe16a3aa40981",
         "public/videos/tsv-to-csv-poster.jpg": "27cd5f8144315dd293cc1c30f0ca177e7aaae28523693544a333a33e90e87193"
       },
       "assets": {
-        "docs/video-guides.jpg": "eb95406ff6111ac8989a6780970c9febc2886ee9e1a0047379986a9284725081"
+        "docs/video-guides.jpg": "bd55612c6cf54629aa5df2839b3391327f34f51f9b79eb34b122c4b5d343674c"
       }
     }
   }

@@ -45,7 +45,6 @@ const stubLargeWorker = (posted: unknown[]) => {
                   size: 22,
                   text: "name,plan\r\nAmara,Pro",
                 },
-                streamingToDisk: false,
               },
             },
           } as MessageEvent);
@@ -67,7 +66,6 @@ const stubLargeWorker = (posted: unknown[]) => {
                 size: 22,
                 text: "name,plan\r\nAmara,Pro",
               },
-              streamingToDisk: false,
             },
           },
         } as MessageEvent);

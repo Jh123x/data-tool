@@ -32,20 +32,8 @@ export async function* iterateBytes(
 }
 
 /**
- * Decodes a byte source as UTF-8 incrementally. A 1 GB file never exists as a
- * single string in memory: we hand the parser one decoded chunk at a time.
- */
-export async function* decodeUtf8(
-  source: ByteSource,
-): AsyncGenerator<string> {
-  for await (const { text } of decodeUtf8WithSize(source)) {
-    yield text;
-  }
-}
-
-/**
- * Like `decodeUtf8` but also reports how many bytes produced each string so
- * progress and throughput can be calculated without re-encoding.
+ * Decodes a byte source as UTF-8 incrementally while reporting how many bytes
+ * produced each string, so progress does not need to re-encode the data.
  */
 export async function* decodeUtf8WithSize(
   source: ByteSource,

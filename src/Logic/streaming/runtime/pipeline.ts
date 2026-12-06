@@ -1,6 +1,7 @@
 import type { Data, SupportedLanguage } from "../../../Components/types";
 import { SupportedLanguage as Lang } from "../../../Components/types";
 import { decodeUtf8WithSize } from "../core/bytes";
+import { mimeFor } from "../core/mime";
 import { createDelimitedParser } from "../parsers/delimited";
 import { createRow, normalizeHeaders } from "../core/headers";
 import { createJsonArrayParser } from "../parsers/json-array";
@@ -28,12 +29,6 @@ const MAX_COLUMNS = 100_000;
 const DEFAULT_PREVIEW_ROWS = 200;
 const DEFAULT_PREVIEW_BYTES = 8 * 1024 * 1024;
 const DEFAULT_EARLY_PREVIEW_ROWS = 12;
-
-const MIME: Record<SupportedLanguage, string> = {
-  [Lang.json]: "application/json",
-  [Lang.csv]: "text/csv",
-  [Lang.tsv]: "text/tab-separated-values",
-};
 
 const delimiterFor = (language: SupportedLanguage): string =>
   language === Lang.csv ? "," : "\t";
@@ -179,7 +174,7 @@ export const runRowsPipeline = async (
         name: closed.name,
         blob: closed.blob,
         text: closed.text,
-        mime: closed.mime || MIME[to],
+        mime: closed.mime || mimeFor(to),
         extension: to,
         size: closed.size,
       },
@@ -624,7 +619,7 @@ export const runPipeline = async (
         name: closed.name,
         blob: closed.blob,
         text: closed.text,
-        mime: closed.mime || MIME[to],
+        mime: closed.mime || mimeFor(to),
         extension: to,
         size: closed.size,
       },

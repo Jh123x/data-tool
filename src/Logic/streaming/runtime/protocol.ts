@@ -51,8 +51,6 @@ export interface StreamingParseDone {
   preview: Data;
   rows: Data;
   output: OutputDescriptor;
-  /** False when the browser had to buffer the output in memory. */
-  streamingToDisk: boolean;
 }
 
 export interface StreamingConvertDone {
@@ -60,7 +58,6 @@ export interface StreamingConvertDone {
   headers: string[];
   rowCount: number;
   output: OutputDescriptor;
-  streamingToDisk: boolean;
 }
 
 export type StreamingJobDone = StreamingParseDone | StreamingConvertDone;

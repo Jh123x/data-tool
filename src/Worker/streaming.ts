@@ -12,12 +12,8 @@ import type {
   StreamingSource,
 } from "../Logic/streaming/runtime/protocol";
 import { SupportedLanguage } from "../Components/types";
-
-const MIME: Record<SupportedLanguage, string> = {
-  [SupportedLanguage.json]: "application/json",
-  [SupportedLanguage.csv]: "text/csv",
-  [SupportedLanguage.tsv]: "text/tab-separated-values",
-};
+import { mimeFor } from "../Logic/streaming/core/mime";
+import type { OutputSink } from "../Logic/streaming/core/types";
 
 let controller: AbortController | null = null;
 let running = false;
@@ -47,21 +43,28 @@ const handle = async (request: StreamingJobRequest): Promise<void> => {
   }
 
   if (running) {
-    post({ type: "error", message: "A conversion is already running" });
+    post({ type: "error", message: "A job is already running" });
     return;
   }
 
   running = true;
   controller = new AbortController();
+  let activeSink: OutputSink | null = null;
 
   try {
-    const { sink, streamingToDisk } =
-      request.outputMode === "memory"
-        ? {
-            sink: createMemorySink(MIME[request.to]),
-            streamingToDisk: false,
-          }
-        : await createOutputSink(request.to, MIME[request.to]);
+    if (request.type === "convert" && !request.rows && !request.source) {
+      throw new Error("A conversion needs rows or a source");
+    }
+
+    // Rows were already parsed for a small source, so a rows conversion never
+    // needs the source file or an on-disk output.
+    const useMemory =
+      (request.type === "convert" && Boolean(request.rows)) ||
+      request.outputMode === "memory";
+    const sink = useMemory
+      ? createMemorySink(mimeFor(request.to))
+      : await createOutputSink(request.to, mimeFor(request.to));
+    activeSink = sink;
 
     if (sink.name) {
       post({ type: "output-started", name: sink.name });
@@ -82,12 +85,13 @@ const handle = async (request: StreamingJobRequest): Promise<void> => {
             headers: request.headers,
             rowCount: request.rows.length,
             output: rowsResult.output,
-            streamingToDisk: false,
           },
         });
-      } else if (request.source) {
+      } else {
+        const source = request.source;
+        if (!source) throw new Error("A conversion needs a source");
         const result = await runPipeline({
-          source: toByteSource(request.source),
+          source: toByteSource(source),
           from: request.from ?? SupportedLanguage.csv,
           to: request.to,
           sink,
@@ -103,11 +107,8 @@ const handle = async (request: StreamingJobRequest): Promise<void> => {
             headers: result.headers,
             rowCount: result.rowCount,
             output: result.output,
-            streamingToDisk,
           },
         });
-      } else {
-        throw new Error("A conversion needs rows or a source");
       }
     } else {
       const result = await runPipeline({
@@ -131,11 +132,17 @@ const handle = async (request: StreamingJobRequest): Promise<void> => {
           preview: result.preview,
           rows: result.rows,
           output: result.output,
-          streamingToDisk,
         },
       });
     }
   } catch (error) {
+    if (activeSink) {
+      try {
+        await activeSink.abort();
+      } catch {
+        // Preserve the original error.
+      }
+    }
     if (controller.signal.aborted) {
       post({ type: "cancelled" });
     } else {

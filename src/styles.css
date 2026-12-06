@@ -1488,10 +1488,6 @@ a {
   transition: width 0.18s ease;
 }
 
-.stream-progress__fill.is-done {
-  background: linear-gradient(90deg, var(--warm-teal), #4aa393);
-}
-
 .stream-progress__stats {
   display: flex;
   flex-wrap: wrap;
