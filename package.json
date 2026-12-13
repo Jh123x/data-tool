@@ -15,7 +15,7 @@
     "vite": "^8.4.1"
   },
   "devDependencies": {
-    "@remotion/bundler": "^4.0.548",
+    "@remotion/bundler": "^4.0.549",
     "remotion": "^4.0.548",
     "remotion-animated": "^2.2.0",
     "@remotion/cli": "^4.0.548",
