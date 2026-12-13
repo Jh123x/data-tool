@@ -20,7 +20,7 @@
     "remotion-animated": "^2.2.0",
     "@remotion/cli": "^4.0.548",
     "@remotion/fonts": "^4.0.548",
-    "@remotion/google-fonts": "^4.0.548",
+    "@remotion/google-fonts": "^4.0.549",
     "@remotion/renderer": "^4.0.548",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
